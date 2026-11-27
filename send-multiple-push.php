@@ -4,6 +4,8 @@ session_start();
 ini_set('display_errors', 0);
 ini_set('log_errors', 1);
 error_reporting(E_ALL);
+set_time_limit(300);
+ini_set('memory_limit', '256M');
 
 require_once 'includes/crud.php';
 $db_con = new Database();
@@ -99,7 +101,8 @@ function get_fcm_access_token($service_account) {
     $jwt = implode('.', $segments);
 
     $ch = curl_init('https://oauth2.googleapis.com/token');
-    curl_setopt_array($ch, [
+    $ca_bundle = 'C:/xampp/apache/bin/curl-ca-bundle.crt';
+    $curl_opts = [
         CURLOPT_POST           => true,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POSTFIELDS     => http_build_query([
@@ -107,7 +110,11 @@ function get_fcm_access_token($service_account) {
             'assertion'  => $jwt,
         ]),
         CURLOPT_TIMEOUT => 10,
-    ]);
+    ];
+    if (file_exists($ca_bundle)) {
+        $curl_opts[CURLOPT_CAINFO] = $ca_bundle;
+    }
+    curl_setopt_array($ch, $curl_opts);
     $resp = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curl_err = curl_error($ch);
@@ -135,10 +142,14 @@ function get_fcm_access_token($service_account) {
 
 function send_fcm_v1_notification($service_account, $access_token, $target, $title, $body, $image_url = null, $data = []) {
     $project_id = $service_account['project_id'];
-
     $url = "https://fcm.googleapis.com/v1/projects/{$project_id}/messages:send";
 
-    if (!isset($target['token'])) {
+    $message = [];
+    if (isset($target['topic'])) {
+        $message['topic'] = $target['topic'];
+    } elseif (isset($target['token'])) {
+        $message['token'] = $target['token'];
+    } else {
         return [false, 'No valid FCM target specified'];
     }
 
@@ -150,20 +161,29 @@ function send_fcm_v1_notification($service_account, $access_token, $target, $tit
 
     $payload_data = array_map('strval', $payload_data);
 
-    $message = [
-        'token' => $target['token'],
-        'data'  => $payload_data,
-        'android' => [
-            'priority' => 'high',
+    $message['data'] = $payload_data;
+    $message['notification'] = [
+        'title' => (string) $title,
+        'body'  => (string) $body,
+    ];
+    if (!empty($image_url)) {
+        $message['notification']['image'] = (string) $image_url;
+    }
+    $message['android'] = [
+        'priority' => 'high',
+        'notification' => [
+            'sound' => 'default',
+            'channel_id' => 'FCM_CHANNEL',
+        ]
+    ];
+    $message['apns'] = [
+        'headers' => [
+            'apns-priority' => '10',
         ],
-        'apns' => [
-            'headers' => [
-                'apns-priority' => '10',
-            ],
-            'payload' => [
-                'aps' => [
-                    'content-available' => 1,
-                ],
+        'payload' => [
+            'aps' => [
+                'content-available' => 1,
+                'sound' => 'default',
             ],
         ],
     ];
@@ -171,7 +191,8 @@ function send_fcm_v1_notification($service_account, $access_token, $target, $tit
     $payload = json_encode(['message' => $message]);
 
     $ch = curl_init($url);
-    curl_setopt_array($ch, [
+    $ca_bundle = 'C:/xampp/apache/bin/curl-ca-bundle.crt';
+    $curl_opts = [
         CURLOPT_POST           => true,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER     => [
@@ -179,18 +200,16 @@ function send_fcm_v1_notification($service_account, $access_token, $target, $tit
             'Content-Type: application/json',
         ],
         CURLOPT_POSTFIELDS => $payload,
-        CURLOPT_TIMEOUT    => 3, // REDUCED TO 3 SECONDS TO PREVENT TIMEOUTS
-    ]);
+        CURLOPT_TIMEOUT    => 5,
+    ];
+    if (file_exists($ca_bundle)) {
+        $curl_opts[CURLOPT_CAINFO] = $ca_bundle;
+    }
+    curl_setopt_array($ch, $curl_opts);
     $resp = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curl_err = curl_error($ch);
     curl_close($ch);
-
-   
-    error_log('FCM send -> token=' . substr($target['token'], 0, 12) . '... http_code=' . $http_code
-        . ' payload=' . $payload
-        . ' response=' . $resp
-        . ($curl_err ? (' curl_err=' . $curl_err) : ''));
 
     if ($resp === false || $http_code < 200 || $http_code >= 300) {
         return [false, $resp ?: $curl_err];
@@ -199,23 +218,133 @@ function send_fcm_v1_notification($service_account, $access_token, $target, $tit
     return [true, $resp];
 }
 
+/**
+ * Send FCM HTTP v1 notifications to multiple tokens concurrently using curl_multi.
+ * Executes in parallel batches (default 30 concurrent requests) to avoid PHP script timeouts.
+ */
+function send_fcm_v1_multi($service_account, $access_token, array $tokens, $title, $body, $image_url = null, $data = [], $concurrency = 30) {
+    $project_id = $service_account['project_id'];
+    $url = "https://fcm.googleapis.com/v1/projects/{$project_id}/messages:send";
+    $ca_bundle = 'C:/xampp/apache/bin/curl-ca-bundle.crt';
+
+    $sent_count = 0;
+    $failed_count = 0;
+    $invalid_tokens = [];
+
+    $payload_data = array_merge([
+        'title' => (string) $title,
+        'body'  => (string) $body,
+        'image' => (string) ($image_url ?? ''),
+    ], $data);
+    $payload_data = array_map('strval', $payload_data);
+
+    $chunks = array_chunk($tokens, $concurrency);
+
+    foreach ($chunks as $chunk) {
+        $mh = curl_multi_init();
+        $handles = [];
+
+        foreach ($chunk as $token) {
+            $message = [
+                'token' => $token,
+                'data'  => $payload_data,
+                'notification' => [
+                    'title' => (string) $title,
+                    'body'  => (string) $body,
+                ],
+                'android' => [
+                    'priority' => 'high',
+                    'notification' => [
+                        'sound' => 'default',
+                        'channel_id' => 'FCM_CHANNEL',
+                    ]
+                ],
+                'apns' => [
+                    'headers' => [
+                        'apns-priority' => '10',
+                    ],
+                    'payload' => [
+                        'aps' => [
+                            'content-available' => 1,
+                            'sound' => 'default',
+                        ],
+                    ],
+                ],
+            ];
+            if (!empty($image_url)) {
+                $message['notification']['image'] = (string) $image_url;
+            }
+
+            $payload = json_encode(['message' => $message]);
+            $ch = curl_init($url);
+            $curl_opts = [
+                CURLOPT_POST           => true,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HTTPHEADER     => [
+                    'Authorization: Bearer ' . $access_token,
+                    'Content-Type: application/json',
+                ],
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_TIMEOUT    => 5,
+            ];
+            if (file_exists($ca_bundle)) {
+                $curl_opts[CURLOPT_CAINFO] = $ca_bundle;
+            }
+            curl_setopt_array($ch, $curl_opts);
+            curl_multi_add_handle($mh, $ch);
+            $handles[$token] = $ch;
+        }
+
+        $running = null;
+        do {
+            $status = curl_multi_exec($mh, $running);
+            if ($running > 0) {
+                curl_multi_select($mh, 0.2);
+            }
+        } while ($running > 0 && $status == CURLM_OK);
+
+        foreach ($handles as $token => $ch) {
+            $resp = curl_multi_getcontent($ch);
+            $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curl_err = curl_error($ch);
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+
+            if ($http_code >= 200 && $http_code < 300) {
+                $sent_count++;
+            } else {
+                $failed_count++;
+                if ($http_code === 404 || strpos($resp, 'NotRegistered') !== false || strpos($resp, 'UNREGISTERED') !== false || strpos($resp, 'invalid') !== false) {
+                    $invalid_tokens[] = $token;
+                }
+            }
+        }
+
+        curl_multi_close($mh);
+    }
+
+    return [$sent_count, $failed_count, $invalid_tokens];
+}
+
 function get_target_fcm_tokens($db_con, $type, $id) {
     $tokens = [];
 
-    $sql = "SELECT fcm_id FROM `users` WHERE fcm_id IS NOT NULL AND fcm_id != ''";
+    // Order by ID DESC so the newest/active users receive notifications first
+    $sql = "SELECT fcm_id FROM `users` WHERE fcm_id IS NOT NULL AND fcm_id != '' ORDER BY id DESC";
 
     $db_con->sql($sql);
     $rows = $db_con->getResult();
 
     if (!empty($rows)) {
         foreach ($rows as $row) {
-            if (!empty($row['fcm_id'])) {
-                $tokens[] = $row['fcm_id'];
+            $t = trim($row['fcm_id'] ?? '');
+            if (!empty($t)) {
+                $tokens[] = $t;
             }
         }
     }
 
-    return $tokens;
+    return array_values(array_unique($tokens));
 }
 
 
@@ -385,38 +514,51 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
         if ($service_account !== null) {
             $tokens = get_target_fcm_tokens($db_con, $type, $id);
 
-            if (empty($tokens)) {
-                $skipped_no_token = true;
-                error_log('FCM push skipped: no fcm_id found for type=' . $type . ' id=' . $id);
+            $access_token = get_fcm_access_token($service_account);
+
+            if ($access_token === null) {
+                error_log('FCM push aborted: could not obtain access token');
             } else {
-                $access_token = get_fcm_access_token($service_account);
+                // If broadcast notification (type=default), also send to topic 'all_users'
+                if ($type === 'default') {
+                    send_fcm_v1_notification(
+                        $service_account,
+                        $access_token,
+                        ['topic' => 'all_users'],
+                        $title_clean,
+                        $message_clean,
+                        $image_public_url,
+                        ['type' => $type, 'id' => (string)$id]
+                    );
+                }
 
-                if ($access_token === null) {
-                    error_log('FCM push aborted: could not obtain access token');
+                if (empty($tokens)) {
+                    $skipped_no_token = true;
+                    error_log('FCM push tokens empty for type=' . $type . ' id=' . $id);
                 } else {
-                    foreach ($tokens as $device_token) {
-                        list($ok, $detail) = send_fcm_v1_notification(
-                            $service_account,
-                            $access_token,
-                            ['token' => $device_token],
-                            $title_clean,
-                            $message_clean,
-                            $image_public_url
-                        );
-                        if ($ok) {
-                            $sent_count++;
-                        } else {
-                            $failed_count++;
-                            
-                            // --- FIX START: Delete invalid tokens from DB ---
-                            if (strpos($detail, 'NotRegistered') !== false || strpos($detail, 'UNREGISTERED') !== false || strpos($detail, 'invalid') !== false) {
-                                $escaped_token = $db_con->escapeString($device_token);
-                                $db_con->sql("UPDATE `users` SET fcm_id = '' WHERE fcm_id = '$escaped_token'");
-                                $db_con->sql("UPDATE `delivery_boys` SET fcm_id = '' WHERE fcm_id = '$escaped_token'");
-                            }
-                            // --- FIX END ---
+                    // Send to all device tokens in parallel batches of 30 to avoid timeouts
+                    list($sent_count, $failed_count, $invalid_tokens) = send_fcm_v1_multi(
+                        $service_account,
+                        $access_token,
+                        $tokens,
+                        $title_clean,
+                        $message_clean,
+                        $image_public_url,
+                        ['type' => $type, 'id' => (string)$id],
+                        30
+                    );
 
-                            error_log('FCM push failed for token ending in ...' . substr($device_token, -8) . ': ' . $detail);
+                    // Bulk clean up invalid/unregistered tokens in batches of 100
+                    if (!empty($invalid_tokens)) {
+                        $unique_invalid = array_unique($invalid_tokens);
+                        $chunks = array_chunk($unique_invalid, 100);
+                        foreach ($chunks as $bad_batch) {
+                            $escaped = array_map(function($t) use ($db_con) {
+                                return "'" . $db_con->escapeString($t) . "'";
+                            }, $bad_batch);
+                            $in_list = implode(',', $escaped);
+                            $db_con->sql("UPDATE `users` SET fcm_id = '' WHERE fcm_id IN ($in_list)");
+                            $db_con->sql("UPDATE `delivery_boys` SET fcm_id = '' WHERE fcm_id IN ($in_list)");
                         }
                     }
                 }

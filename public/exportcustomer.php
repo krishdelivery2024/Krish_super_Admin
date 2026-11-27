@@ -6,7 +6,7 @@ header('Content-Type: text/csv; charset=utf-8');
 header('Content-Disposition: attachment; filename=customerdata.csv');
 
 $output = fopen('php://output', 'w');
-fputcsv($output, ['ID','Name', 'Email', 'Country Code','Mobile Number','Referral code','friends_code','DOB','Street','Pincode','Balance','Area name','City name','Registered Date']);
+fputcsv($output, ['ID','Name', 'Email', 'Country Code','Mobile Number','Referral code','friends_code','DOB','Street','Pincode','Balance','Area name','City name','App Version','Registered Date']);
 $db = new Database();
 $db->connect();
     
@@ -31,6 +31,7 @@ $db->connect();
 		$sql = "SELECT u.id,u.name,u.email,u.country_code,u.mobile,u.referral_code,u.friends_code,u.dob,u.street,u.pincode,u.balance,
 			CASE WHEN u.area REGEXP '^[0-9]+$' THEN (SELECT name FROM area a WHERE a.id=u.area) ELSE u.area END as area_name,
 			CASE WHEN u.city REGEXP '^[0-9]+$' THEN (SELECT name FROM city c WHERE c.id=u.city) ELSE u.city END as city_name,
+			COALESCE(u.app_version, 'N/A') as app_version,
             u.created_at
 			FROM `users` u " . $where . " ORDER BY u.id DESC";
 		$db->sql($sql);

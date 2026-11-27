@@ -124,6 +124,11 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 	log_order_debug("Start processing place_order request for user: " . $_POST['user_id']);
 
+	if (!empty($_POST['app_version']) && !empty($user_id)) {
+		$app_ver_post = $db->escapeString($function->xss_clean($_POST['app_version']));
+		$db->sql("UPDATE `users` SET `app_version` = '$app_ver_post' WHERE `id` = '$user_id'");
+	}
+
 	// If webhook or previous request already placed this order, return existing order_id to prevent duplicates
 	$rp_order_id = !empty($_POST['razorpay_order_id']) ? $db->escapeString($_POST['razorpay_order_id']) : '';
 	$rp_payment_id = !empty($_POST['razorpay_payment_id']) ? $db->escapeString($_POST['razorpay_payment_id']) : (!empty($_POST['payment_id']) ? $db->escapeString($_POST['payment_id']) : '');
@@ -170,6 +175,60 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	// $user_name = $db->escapeString($_POST['user_name']);
 	$user_id = $db->escapeString($function->xss_clean($_POST['user_id']));
 	$seller_id = $db->escapeString($function->xss_clean($_POST['seller_id']));
+	$items = $db->escapeString(stripslashes($function->xss_clean($_POST['product_variant_id'])));
+	$final_total = $db->escapeString($function->xss_clean($_POST['final_total']));
+
+	// User-level concurrency lock to prevent simultaneous duplicate order creations
+	$user_lock_name = 'krish_place_order_user_' . (int) $user_id;
+	$db->sql("SELECT GET_LOCK('$user_lock_name', 10) as lock_acquired");
+
+	$release_locks = function () use ($db, &$user_lock_name, &$rp_lock_name) {
+		if (!empty($user_lock_name)) {
+			$db->sql("SELECT RELEASE_LOCK('$user_lock_name')");
+			$user_lock_name = '';
+		}
+		if (!empty($rp_lock_name)) {
+			$db->sql("SELECT RELEASE_LOCK('$rp_lock_name')");
+			$rp_lock_name = '';
+		}
+	};
+
+	// Idempotency: prevent multiple duplicate orders if user tapped multiple times or network retried
+	$sql_dup = "SELECT o.id, o.date_added FROM orders o 
+	            WHERE o.user_id = '$user_id' 
+	              AND o.seller_id = '$seller_id' 
+	              AND ABS(o.final_total - '$final_total') < 0.01 
+	              AND o.date_added >= (NOW() - INTERVAL 60 SECOND)
+	            ORDER BY o.id DESC LIMIT 1";
+	$db->sql($sql_dup);
+	$dup_res = $db->getResult();
+
+	if (!empty($dup_res) && (int) $dup_res[0]['id'] > 0) {
+		$existing_order_id = (int) $dup_res[0]['id'];
+		$db->sql("SELECT product_variant_id FROM order_items WHERE order_id = '$existing_order_id'");
+		$existing_items = $db->getResult();
+		$existing_variant_ids = !empty($existing_items) ? array_map('strval', array_column($existing_items, 'product_variant_id')) : array();
+		sort($existing_variant_ids);
+
+		$posted_variant_ids = json_decode(stripslashes($_POST['product_variant_id']), true);
+		if (!is_array($posted_variant_ids)) {
+			$posted_variant_ids = array((string) $posted_variant_ids);
+		} else {
+			$posted_variant_ids = array_map('strval', $posted_variant_ids);
+		}
+		sort($posted_variant_ids);
+
+		if (empty($posted_variant_ids) || $existing_variant_ids == $posted_variant_ids) {
+			$release_locks();
+			log_order_debug("Duplicate order blocked! User $user_id already created order #$existing_order_id for seller $seller_id within 60s. Returning existing order.");
+			$response['error'] = "false";
+			$response['message'] = "Order placed successfully.";
+			$response['order_id'] = $existing_order_id;
+			print_r(json_encode($response));
+			return true;
+		}
+	}
+
 	$mobile = $db->escapeString($function->xss_clean($_POST['mobile']));
 	$alternate_mobile = (isset($_POST['alternate_mobile'])) ? $db->escapeString($function->xss_clean($_POST['alternate_mobile'])) : '';
 	if (empty($alternate_mobile) && !empty($user_id)) {
@@ -184,7 +243,6 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	$store_id = (isset($_POST['store_id']) && is_numeric($_POST['store_id'])) ? $db->escapeString($function->xss_clean($_POST['store_id'])) : 0;
 	$wallet_balance = (isset($_POST['wallet_balance']) && is_numeric($_POST['wallet_balance'])) ? $db->escapeString($function->xss_clean($_POST['wallet_balance'])) : 0;
 	$wallet_used = (isset($_POST['wallet_used']) && $function->xss_clean($_POST['wallet_used']) == 'true') ? 'true' : 'false';
-	$items = $db->escapeString(stripslashes($function->xss_clean($_POST['product_variant_id'])));
 	$total = $db->escapeString($function->xss_clean($_POST['total']));
 	$delivery_method = $db->escapeString($function->xss_clean($_POST['delivery_method']));
 	$delivery_charge = $db->escapeString($function->xss_clean($_POST['delivery_charge']));
@@ -192,7 +250,6 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	//$tax_percentage = (isset($_POST['tax_percentage']) && is_numeric($_POST['tax_percentage']))?$db->escapeString($function->xss_clean($_POST['tax_percentage'])):'';
 	$tax_amount = (isset($_POST['tax_amount']) && is_numeric($_POST['tax_amount'])) ? $db->escapeString($function->xss_clean($_POST['tax_amount'])) : '';
 	$wallet_balance = (isset($_POST['wallet_balance']) && is_numeric($_POST['wallet_balance'])) ? $db->escapeString($function->xss_clean($_POST['wallet_balance'])) : 0;
-	$final_total = $db->escapeString($function->xss_clean($_POST['final_total']));
 	$payment_method = $db->escapeString($function->xss_clean($_POST['payment_method']));
 	$address = $db->escapeString($function->xss_clean($_POST['address']));
 	$delivery_city = (isset($_POST['delivery_city']) && is_numeric($_POST['delivery_city'])) ? $db->escapeString($function->xss_clean($_POST['delivery_city'])) : '';
@@ -214,6 +271,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	if (empty($delivery_method) || $delivery_method != 'storepickup') {
 		$order_zone_id = $function->get_zone_id_from_latlng($latitude, $longitude);
 		if ($order_zone_id === null) {
+			$release_locks();
 			$response['error'] = true;
 			$response['message'] = "Delivery is not available to this address. This location is outside our service zones.";
 			log_order_debug("Order rejected in place_order, address outside service zones. Lat: " . $latitude . ", Lng: " . $longitude);
@@ -221,6 +279,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 			return false;
 		}
 		if (!empty($seller_id) && !$function->is_address_in_seller_zone($order_zone_id, $function->get_seller_zone($seller_id))) {
+			$release_locks();
 			$response['error'] = true;
 			$response['message'] = "This restaurant does not deliver to your address. Please select an address inside the restaurant's service zone.";
 			log_order_debug("Order rejected in place_order, address zone (" . $order_zone_id . ") does not match seller zone");
@@ -241,6 +300,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 			$avail_time = isset($item['available_time']) ? $item['available_time'] : '';
 			$avail_info = $function->get_meal_availability_info($avail_time);
 			if (!$avail_info['available_now']) {
+				$release_locks();
 				$item_name = isset($item['name']) ? $item['name'] : 'an item';
 				$avail_label = !empty($avail_info['label']) ? $avail_info['label'] : 'not available at this time';
 				$response['error'] = true;
@@ -253,6 +313,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 			$offer_limit_check = isset($item['offer_limit_per_user']) ? (int) $item['offer_limit_per_user'] : 0;
 			$ordered_qty = isset($quantity_arr[$k]) ? (int) $quantity_arr[$k] : 1;
 			if ($is_offer_item == 1 && $offer_limit_check > 0 && $ordered_qty > $offer_limit_check) {
+				$release_locks();
 				$item_name = isset($item['name']) ? $item['name'] : 'this offer item';
 				$response['error'] = true;
 				$response['message'] = "Offer limit reached for $item_name! Maximum $offer_limit_check allowed per order.";
@@ -277,6 +338,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 				$db->sql($sql_mcat);
 				$mcat_res = $db->getResult();
 				if (!empty($mcat_res) && isset($mcat_res[0]['status']) && $mcat_res[0]['status'] != 1) {
+					$release_locks();
 					$response['error'] = true;
 					$response['message'] = "This category is currently disabled. Orders cannot be placed for this store.";
 					log_order_debug("Order rejected, seller main category disabled. Seller: " . $seller_id);
@@ -303,6 +365,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		if ($is_shop_closed) {
 			$delivery_time_check = (isset($_POST['delivery_time'])) ? $_POST['delivery_time'] : '';
 			if (strpos($delivery_time_check, 'Book for later') !== 0) {
+				$release_locks();
 				$response['error'] = true;
 				$response['message'] = "This store is currently closed. Please book this order for a later time.";
 				log_order_debug("Order rejected, store closed for seller: " . $seller_id);
@@ -314,6 +377,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		if ($delivery_method == 'storepickup') {
 			$pay_method_lower = strtolower((string) $payment_method);
 			if ($pay_method_lower == 'cod' || strpos($pay_method_lower, 'cash on delivery') !== false || strpos($pay_method_lower, 'cashondelivery') !== false) {
+				$release_locks();
 				$response['error'] = true;
 				$response['message'] = "Store pickup orders cannot be paid via Cash on Delivery. Please choose an online payment option.";
 				log_order_debug("Order rejected, COD not allowed for store pickup. Seller: " . $seller_id);
@@ -420,6 +484,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		$promo_code = $db->escapeString($function->xss_clean($_POST['promo_code']));
 		$response = $function->validate_promo_code($user_id, $promo_code, $total, $seller_id);
 		if ($response['error'] == true) {
+			$release_locks();
 			echo json_encode($response);
 			exit();
 		}
@@ -676,6 +741,8 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 		error_log('Order #' . $order_id . ' saved successfully. Raw payment_method received=' . var_export($payment_method, true));
 
+		// Release locks immediately after order and items are saved so any pending duplicate request will detect the existing order
+		$release_locks();
 
 		// $message = "Hello, Dear ".ucwords($res[0]['name']).", We have received your order successfully. Your order is being processed. ";
 		$subject = "New order placed for $app_name";
@@ -705,6 +772,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		log_order_debug("Order placement finished. Sending response.");
 		print_r(json_encode($response));
 	} else {
+		$release_locks();
 		$response['error'] = "true";
 		$response['message'] = "Could not place order. Try again!";
 		$response['order_id'] = 0;

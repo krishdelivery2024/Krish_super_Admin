@@ -18,6 +18,9 @@ $redirect ='index.php';
 	unset($_SESSION['timeout']);
 	unset($_SESSION['secretlogin']);
 	unset($_SESSION['secretkey']);
+	unset($_SESSION['company_name']);
+	unset($_SESSION['restaurant_name']);
+	unset($_SESSION['seller_name']);
 // 	session_destroy();
 	header("location:$redirect");
 ?>

@@ -514,8 +514,9 @@ if (isset($_POST['type']) && $_POST['type'] != '' && $_POST['type'] == 'register
 	$db->sql($sql);
 	$result = $db->getResult();
 	if ($db->numRows($result) > 0) {
-		// Update the Device ID
-		$sql = 'UPDATE `users` SET `fcm_id`="' . $token . '" WHERE `id`="' . $user_id . '"';
+		// Update the Device ID and App Version
+		$app_ver = (isset($_POST['app_version']) && !empty($_POST['app_version'])) ? $db->escapeString($fn->xss_clean($_POST['app_version'])) : '';
+		$sql = 'UPDATE `users` SET `fcm_id`="' . $token . '"' . (!empty($app_ver) ? ', `app_version`="' . $app_ver . '"' : '') . ' WHERE `id`="' . $user_id . '"';
 		if ($db->sql($sql)) {
 			$response["error"] = false;
 			$response["message"] = "Device updated successfully";

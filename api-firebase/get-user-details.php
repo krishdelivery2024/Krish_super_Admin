@@ -22,6 +22,10 @@ if(isset($_POST['accesskey'])) {
 	$access_key_received = $db->escapeString($fn->xss_clean($_POST['accesskey']));		
 	$user_id = (isset($_POST['user_id']))?$db->escapeString($fn->xss_clean($_POST['user_id'])):"";
 	if($access_key_received == $access_key){
+		if (isset($_POST['app_version']) && !empty($_POST['app_version']) && !empty($user_id)) {
+			$app_ver = $db->escapeString($fn->xss_clean($_POST['app_version']));
+			$db->sql("UPDATE `users` SET `app_version` = '$app_ver' WHERE `id` = '$user_id'");
+		}
 		
 		/* The state/city/area columns are supposed to hold ids, but older records
 			store the plain name instead. Resolving a purely numeric value through

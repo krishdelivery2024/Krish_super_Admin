@@ -159,6 +159,17 @@ $sql =  "DELETE FROM `carts` WHERE `seller_id`='$id'";
 $db->sql($sql);
 }
 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+if (isset($_SESSION['role']) && $_SESSION['role'] == 'seller' && isset($_SESSION['id']) && $_SESSION['id'] == $id) {
+    $restaurant_name = !empty($company_name) ? $company_name : $name;
+    $_SESSION['company_name'] = $restaurant_name;
+    $_SESSION['restaurant_name'] = $restaurant_name;
+    $_SESSION['user'] = $restaurant_name;
+    $_SESSION['seller_name'] = $name;
+}
+
 if (ob_get_length()) ob_clean();
 echo json_encode(['error' => false, 'message' => 'Seller updated successfully']);
 

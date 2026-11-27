@@ -77,18 +77,19 @@
                         </div>
                         <?php } ?>
 
-                        <!-- Seller filter (hidden for seller-role users, filtered by zone) -->
+                        <!-- Restaurant filter (hidden for seller-role users, filtered by zone) -->
                         <?php if(!$is_seller) { ?>
                         <div class="col-md-2 form-group">
-                            <label for="seller_filter" class="control-label">Seller</label>
+                            <label for="seller_filter" class="control-label">Restaurant</label>
                             <select class="form-control" id="seller_filter" name="seller_id">
-                                <option value="">All Sellers</option>
+                                <option value="">All Restaurants</option>
                                 <?php
-                                    $db->sql("SELECT id, name FROM seller ORDER BY name ASC");
+                                    $db->sql("SELECT id, name, company_name FROM seller ORDER BY COALESCE(NULLIF(company_name, ''), name) ASC");
                                     $sellers = $db->getResult();
                                     if (is_array($sellers)) {
                                         foreach ($sellers as $s_row) {
-                                            echo '<option value="' . intval($s_row['id']) . '">' . htmlspecialchars($s_row['name'], ENT_QUOTES) . '</option>';
+                                            $disp_name = !empty($s_row['company_name']) ? $s_row['company_name'] : $s_row['name'];
+                                            echo '<option value="' . intval($s_row['id']) . '">' . htmlspecialchars($disp_name, ENT_QUOTES) . '</option>';
                                         }
                                     }
                                 ?>
@@ -167,7 +168,7 @@
                         <tr>
                             <th data-field="id" data-sortable="true" data-footer-formatter="salesTotalLabel">ID</th>
                             <?php if(!$is_seller) { ?>
-                            <th data-field="seller_name" data-sortable="true">Seller Name</th>
+                            <th data-field="seller_name" data-sortable="true">Restaurant</th>
                             <th data-field="seller_mobile" data-sortable="true">Seller Mobile</th>
                             <?php } ?>
                             <th data-field="user_name" data-sortable="true">User Name</th>
@@ -393,9 +394,9 @@
     //   2. Refresh the table rows to match the new zone
     $(document).on('change', '#zone_filter', function() {
         var zoneId = $(this).val();
-        // Reset seller to "All Sellers"
+        // Reset seller to "All Restaurants"
         $('#seller_filter').val('');
-        $('#seller_filter').empty().append('<option value="">All Sellers</option>');
+        $('#seller_filter').empty().append('<option value="">All Restaurants</option>');
         $.ajax({
             url: 'api-firebase/get_sellers_by_zone.php',
             type: 'GET',

@@ -39,8 +39,20 @@ if ($zone_raw === '0') {
 }
 // else: empty → no filter (return all sellers)
 
-$sql = "SELECT id, name FROM seller $where ORDER BY name ASC";
+$sql = "SELECT id, name, company_name FROM seller $where ORDER BY COALESCE(NULLIF(company_name, ''), name) ASC";
 $db->sql($sql);
 $result = $db->getResult();
 
-echo json_encode(is_array($result) ? array_values($result) : []);
+$sellers = [];
+if (is_array($result)) {
+    foreach ($result as $s) {
+        $sellers[] = [
+            'id' => $s['id'],
+            'name' => !empty($s['company_name']) ? $s['company_name'] : $s['name'],
+            'seller_name' => $s['name'],
+            'company_name' => $s['company_name'] ?? ''
+        ];
+    }
+}
+
+echo json_encode($sellers);

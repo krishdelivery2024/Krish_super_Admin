@@ -162,9 +162,10 @@ if((isset($_POST['type'])) && ($_POST['type'] == 'login-user')) {
     		}
 			 
 			$fcm_id = (isset($_POST['fcm_id']) && !empty($_POST['fcm_id']))?$db->escapeString($fn->xss_clean($_POST['fcm_id'])):"";
+			$app_ver = (isset($_POST['app_version']) && !empty($_POST['app_version']))?$db->escapeString($fn->xss_clean($_POST['app_version'])):"";
 // 			$fcm_id = $fn->generateBeamsToken($result[0]['id']);
 			$last_logged=date('Y-m-d H:i:s');
-		    $sql = "UPDATE users SET `is_logged_in` = 1, `fcm_id` = '$fcm_id', `last_logged` = '$last_logged' WHERE id = ".$result[0]['id'];
+		    $sql = "UPDATE users SET `is_logged_in` = 1, `fcm_id` = '$fcm_id', `last_logged` = '$last_logged'" . (!empty($app_ver) ? ", `app_version` = '$app_ver'" : "") . " WHERE id = ".$result[0]['id'];
             $db->sql($sql);
 
 			//echo $sql;die;

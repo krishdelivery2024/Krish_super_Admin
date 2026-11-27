@@ -1,7 +1,7 @@
 # Firebase runtime token cache
 includes/firebase-token-cache.json
 includes/firebase-token-cache-old.json
-
+/includes/firebase-service-account.json
 # Logs
 api-firebase/logs.txt
 

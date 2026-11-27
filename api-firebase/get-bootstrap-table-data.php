@@ -1466,7 +1466,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'users') {
 	if (isset($_GET['limit']))
 		$limit = (int) $_GET['limit'];
 
-	$allowed_sorts = ['id', 'name', 'email', 'mobile', 'balance', 'orders_count', 'referral_code', 'friends_code', 'fcm_id', 'street', 'area', 'city', 'status', 'created_at'];
+	$allowed_sorts = ['id', 'name', 'email', 'mobile', 'balance', 'orders_count', 'referral_code', 'friends_code', 'fcm_id', 'app_version', 'street', 'area', 'city', 'status', 'created_at'];
 	if (isset($_GET['sort']) && in_array($_GET['sort'], $allowed_sorts)) {
 		$sort = $_GET['sort'];
 	}
@@ -1479,7 +1479,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'users') {
 	$conditions = [];
 	if (isset($_GET['search']) && trim($_GET['search']) != '') {
 		$search = $db->escapeString(trim($_GET['search']));
-		$conditions[] = "(u.`id` like '%" . $search . "%' OR u.`name` like '%" . $search . "%' OR u.`email` like '%" . $search . "%' OR u.`mobile` like '%" . $search . "%' OR u.`fcm_id` like '%" . $search . "%' OR u.`city` like '%" . $search . "%' OR u.`area` like '%" . $search . "%' OR u.`street` like '%" . $search . "%' OR u.`status` like '%" . $search . "%' OR u.`created_at` like '%" . $search . "%')";
+		$conditions[] = "(u.`id` like '%" . $search . "%' OR u.`name` like '%" . $search . "%' OR u.`email` like '%" . $search . "%' OR u.`mobile` like '%" . $search . "%' OR u.`fcm_id` like '%" . $search . "%' OR u.`app_version` like '%" . $search . "%' OR u.`city` like '%" . $search . "%' OR u.`area` like '%" . $search . "%' OR u.`street` like '%" . $search . "%' OR u.`status` like '%" . $search . "%' OR u.`created_at` like '%" . $search . "%')";
 	}
 	if (isset($_GET['filter_order_status']) && $_GET['filter_order_status'] != '') {
 		$filter_order = $db->escapeString($_GET['filter_order_status']);
@@ -1537,6 +1537,12 @@ if (isset($_GET['table']) && $_GET['table'] == 'users') {
 			$tempRow['fcm_id'] = '<span class="label label-success" style="font-size:11px;" title="FCM ID is registered"><i class="fa fa-check-circle"></i> Added</span><br><code class="copy-fcm-btn" data-fcm="' . $full_fcm_esc . '" title="Click to copy: ' . $full_fcm_esc . '" style="cursor:pointer; font-size:11px; display:inline-block; margin-top:3px;">' . $short_fcm . ' <i class="fa fa-copy text-primary"></i></code>';
 		} else {
 			$tempRow['fcm_id'] = '<span class="label label-danger" style="font-size:11px;"><i class="fa fa-times-circle"></i> Not Added</span>';
+		}
+		$app_ver = trim($row['app_version'] ?? '');
+		if (!empty($app_ver)) {
+			$tempRow['app_version'] = '<span class="label label-primary" style="font-size:11px;" title="User App Version"><i class="fa fa-android"></i> ' . htmlspecialchars($app_ver, ENT_QUOTES) . '</span>';
+		} else {
+			$tempRow['app_version'] = '<span class="text-muted" style="font-size:11px;">Not Recorded</span>';
 		}
 		$tempRow['balance'] = $row['balance'];
 		$tempRow['orders_count'] = '<a href="edit-customer.php?id=' . $row['id'] . '#customer-orders" class="badge btn-view-orders" data-id="' . $row['id'] . '" data-name="' . $safe_name . '" style="background:#3F51B5; color:#fff; font-size:12px; padding:4px 8px; text-decoration:none; cursor:pointer;" title="View Customer Orders">' . $orders_count . '</a>';
@@ -4088,7 +4094,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
 	// being concatenated straight into ORDER BY).
 	$sort_map = array(
 		'id' => 'o.id',
-		'seller_name' => 'se.name',
+		'seller_name' => 'COALESCE(NULLIF(se.company_name, ""), se.name)',
 		'seller_mobile' => 'se.mobile',
 		'user_name' => 'us.name',
 		'user_mobile' => 'us.mobile',
@@ -4205,7 +4211,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
                 o.id,
                 o.status           AS order_status_history,
                 o.cancelled_by,
-                se.name            AS seller_name,
+                COALESCE(NULLIF(se.company_name, ''), se.name) AS seller_name,
+                se.company_name,
                 se.mobile          AS seller_mobile,
                 COALESCE(o.seller_commission, se.commission) AS seller_commission,
                 us.name             AS user_name,
@@ -4309,6 +4316,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
                     OR p.name LIKE '%" . $kw . "%'
                     OR us.name LIKE '%" . $kw . "%'
                     OR se.name LIKE '%" . $kw . "%'
+                    OR se.company_name LIKE '%" . $kw . "%'
                 )
             ";
 	}

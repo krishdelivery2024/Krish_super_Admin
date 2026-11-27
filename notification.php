@@ -238,20 +238,32 @@ include"header.php";?>
             url: $(this).attr('action'),
             data:formData,
             dataType:'json',
+            timeout: 60000,
             beforeSend:function(){$('#submit_btn').val('Please wait..').attr('disabled',true);},
             cache:false,
             contentType: false,
             processData: false,
             success:function(result){
-               
                 $('#result').html(result.message);
                 $('#result').show().delay(6000).fadeOut();
   
                 $( '#notification_form' ).each(function(){
-                this.reset();
+                    this.reset();
                 });
                 $('#submit_btn').val('Send').attr('disabled',false);
                 $('#notifications_table').bootstrapTable('refresh');
+            },
+            error:function(xhr, textStatus, errorThrown){
+                $('#submit_btn').val('Send').attr('disabled',false);
+                var err_msg = 'Error sending notification. ';
+                if (textStatus === 'timeout') {
+                    err_msg += 'Request timed out.';
+                } else if (xhr.responseJSON && xhr.responseJSON.message) {
+                    err_msg += xhr.responseJSON.message;
+                } else {
+                    err_msg += (errorThrown || 'Server error occurred.');
+                }
+                $('#result').html("<span class='label label-danger'>" + err_msg + "</span>").show().delay(8000).fadeOut();
             }
             });
         

@@ -55,8 +55,16 @@ if(isset($_POST['mobile']) && $_POST['mobile'] != '' && isset($_POST['password']
 		if ($db->numRows($result) > 0) {
 			
 			$fcm_id = (isset($_POST['fcm_id']) && !empty($_POST['fcm_id']))?$db->escapeString($fn->xss_clean($_POST['fcm_id'])):"";
+			$app_ver = (isset($_POST['app_version']) && !empty($_POST['app_version']))?$db->escapeString($fn->xss_clean($_POST['app_version'])):"";
+			$up_fields = [];
 			if(!empty($fcm_id)){
-			    $sql = "update users set `fcm_id` ='".$fcm_id."' where id = ".$result[0]['id'];
+			    $up_fields[] = "`fcm_id` ='$fcm_id'";
+			}
+			if(!empty($app_ver)){
+			    $up_fields[] = "`app_version` ='$app_ver'";
+			}
+			if(!empty($up_fields)){
+			    $sql = "UPDATE users SET " . implode(', ', $up_fields) . " WHERE id = ".$result[0]['id'];
 			    $db->sql($sql);
 			}
 			

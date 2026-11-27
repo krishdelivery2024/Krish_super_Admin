@@ -78,9 +78,18 @@ if (empty($_SESSION['csrf_token'])) {
 	if($_SESSION['role'] == 'seller'){
 		$main_cat_id = $_SESSION['main_cat_id'];
 		$seller_id = $_SESSION['id'];
+		if(empty($_SESSION['company_name'])){
+			$db->sql("SELECT company_name, name FROM seller WHERE id = '$seller_id'");
+			$res_seller_info = $db->getResult();
+			if(!empty($res_seller_info)){
+				$_SESSION['company_name'] = !empty($res_seller_info[0]['company_name']) ? $res_seller_info[0]['company_name'] : $res_seller_info[0]['name'];
+			}
+		}
+		$seller_restaurant_name = !empty($_SESSION['company_name']) ? $_SESSION['company_name'] : (isset($_SESSION['user']) ? $_SESSION['user'] : '');
 	}else{
 		$main_cat_id = 0;
 		$seller_id = 0;
+		$seller_restaurant_name = '';
 	}
 
 		$cur_date = date('Y-m-d');
@@ -168,6 +177,20 @@ if (empty($_SESSION['csrf_token'])) {
 	}
 	.seller-title {
 	margin-left: 200px; 
+	}
+	@media (max-width: 768px) {
+		.seller-title {
+			margin-left: 15px;
+			display: block;
+			font-size: 16px;
+		}
+	}
+	@media (max-width: 768px) {
+		.seller-title {
+			margin-left: 15px;
+			display: block;
+			font-size: 16px;
+		}
 	}
 </style>
 <?php } ?>
@@ -540,7 +563,7 @@ if (empty($_SESSION['csrf_token'])) {
 <div class="fixed-navbar">
 	<div class="pull-left">
 		<button type="button" class="menu-mobile-button glyphicon glyphicon-menu-hamburger js__menu_mobile"></button>
-		<h1 class="page-title"><?=$page?> <span class="seller-title"><?php if($_SESSION['role'] =='seller'){ echo $_SESSION['user']; } ?></span></h1>
+		<h1 class="page-title"><?=$page?> <span class="seller-title"><?php if($_SESSION['role'] =='seller'){ echo htmlspecialchars($seller_restaurant_name); } ?></span></h1>
 	</div>
 	<div class="pull-right">
 		<div class="ico-item">

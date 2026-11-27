@@ -68,10 +68,14 @@ session_start();
         $num = $db->numRows($res);
 
         if ($num == 1) {
+            $restaurant_name = !empty($res[0]['company_name']) ? $res[0]['company_name'] : $res[0]['name'];
             $_SESSION['id'] = $res[0]['id'];
             $_SESSION['seller_id'] = $res[0]['id'];
             $_SESSION['role'] = "seller";
-            $_SESSION['user'] = $res[0]['name'];
+            $_SESSION['user'] = $restaurant_name;
+            $_SESSION['seller_name'] = $res[0]['name'];
+            $_SESSION['company_name'] = $restaurant_name;
+            $_SESSION['restaurant_name'] = $restaurant_name;
             $_SESSION['secretkey'] = rand();
             $_SESSION['timeout'] = $currentTime + 3600000000000;
             $_SESSION['main_cat_id'] = $res[0]['main_cat_id'];
