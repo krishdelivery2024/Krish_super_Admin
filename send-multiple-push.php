@@ -519,19 +519,6 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             if ($access_token === null) {
                 error_log('FCM push aborted: could not obtain access token');
             } else {
-                // If broadcast notification (type=default), also send to topic 'all_users'
-                if ($type === 'default') {
-                    send_fcm_v1_notification(
-                        $service_account,
-                        $access_token,
-                        ['topic' => 'all_users'],
-                        $title_clean,
-                        $message_clean,
-                        $image_public_url,
-                        ['type' => $type, 'id' => (string)$id]
-                    );
-                }
-
                 if (empty($tokens)) {
                     $skipped_no_token = true;
                     error_log('FCM push tokens empty for type=' . $type . ' id=' . $id);
