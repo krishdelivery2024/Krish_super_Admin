@@ -154,14 +154,14 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 	}
 
 
-	$sql = "SELECT COUNT(o.id) as total FROM `orders` o JOIN users u ON u.id=o.user_id LEFT JOIN seller s ON s.id=o.seller_id" . $where;
+	$sql = "SELECT COUNT(o.id) as total FROM `orders` o LEFT JOIN users u ON u.id=o.user_id LEFT JOIN seller s ON s.id=o.seller_id" . $where;
 	$db->sql($sql);
 	$res = $db->getResult();
 	$total = isset($res) ? $res[0]['total'] : 0;
 
 	$sql = "select o.*, u.name, s.name as vendor_name, s.company_name, s.mobile as vendor_mobile, s.latitude as s_latitude, s.longitude as s_longitude, z.name as zone_name, b.name as delivery_boy_name 
               FROM orders o 
-              JOIN users u ON u.id=o.user_id 
+              LEFT JOIN users u ON u.id=o.user_id 
               LEFT JOIN seller s ON s.id=o.seller_id 
               LEFT JOIN zone z ON z.id=o.zone_id 
               LEFT JOIN delivery_boys b ON b.id=o.delivery_boy_id " . $where . " ORDER BY " . $sort . " " . $order . " LIMIT " . $offset . ", " . $limit;
@@ -311,8 +311,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 		$tempRow['id'] = $row['id'];
 		$tempRow['zone_name'] = (!empty($row['zone_name'])) ? $row['zone_name'] : '-';
 		$tempRow['user_id'] = $row['user_id'];
-		$tempRow['name'] = !empty($row['items'][0]['uname']) ? $row['items'][0]['uname'] : (!empty($row['name']) ? $row['name'] : '-');
-		$tempRow['mobile'] = $row['mobile'];
+		$tempRow['name'] = !empty($row['name']) ? $row['name'] : (!empty($row['items'][0]['uname']) ? $row['items'][0]['uname'] : '-');
+		$tempRow['mobile'] = !empty($row['mobile']) ? $row['mobile'] : '-';
 		$tempRow['delivery_charge'] = $row['delivery_charge'];
 		$tempRow['items'] = $items1;
 		$tempRow['total'] = $row['total'];
@@ -4242,8 +4242,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
                 se.company_name,
                 se.mobile          AS seller_mobile,
                 COALESCE(o.seller_commission, se.commission) AS seller_commission,
-                us.name             AS user_name,
-                us.mobile           AS user_mobile,
+                COALESCE(NULLIF(o.name, ''), us.name, '-') AS user_name,
+                COALESCE(NULLIF(o.mobile, ''), us.mobile, '-') AS user_mobile,
                 o.address,
                 o.zone_id,
                 z.name              AS zone_name,
@@ -4318,7 +4318,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
         ";
 
 	// ================= DATE & EXTRA FILTERS =================
-	$where = " WHERE 1=1 ";
+	$where = " WHERE (o.payment_method='cod' OR o.payment_method='wallet' OR o.payment_method='LoyaltyPoints' OR o.payment_status=1) ";
 
 	$start_date = !empty($_GET['start_date']) ? trim($_GET['start_date']) : '';
 	$end_date = !empty($_GET['end_date']) ? trim($_GET['end_date']) : '';
@@ -4329,6 +4329,10 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
 		$where .= " AND DATE(o.date_added) >= '" . $db->escapeString($start_date) . "' ";
 	} elseif (!empty($end_date)) {
 		$where .= " AND DATE(o.date_added) <= '" . $db->escapeString($end_date) . "' ";
+	}
+
+	if (!empty($zone_scope_sql)) {
+		$where .= " AND o.`zone_id`" . $zone_scope_sql;
 	}
 
 	if ($is_seller) {
@@ -4620,10 +4624,18 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
 		$rows[] = $tempRow;
 	}
 
+	$sql_count = "SELECT COUNT(DISTINCT o.id) as total FROM orders o 
+                  LEFT JOIN seller se ON se.id = o.seller_id 
+                  LEFT JOIN users us ON us.id = o.user_id 
+                  LEFT JOIN order_items oi ON oi.order_id = o.id 
+                  LEFT JOIN product_variant pv ON pv.id = oi.product_variant_id 
+                  LEFT JOIN products p ON p.id = pv.product_id " . $where;
+	$db->sql($sql_count);
+	$cnt_res = $db->getResult();
+	$total_sales_count = (!empty($cnt_res) && isset($cnt_res[0]['total'])) ? (int) $cnt_res[0]['total'] : count($rows);
+
 	$bulkData = array();
-
-	$bulkData['total'] = count($rows);
-
+	$bulkData['total'] = $total_sales_count;
 	$bulkData['rows'] = $rows;
 
 	echo json_encode($bulkData);

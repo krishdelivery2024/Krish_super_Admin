@@ -623,7 +623,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	$db->insert('orders', $data);
 	$order_res = $db->getResult();
 	$order_id = !empty($order_res) ? $order_res[0] : 0;
-	if (empty($order_id) || !is_numeric($order_id) || (int)$order_id <= 0) {
+	if (empty($order_id) || !is_numeric($order_id) || (int) $order_id <= 0) {
 		$release_locks("Order database insertion failed");
 		$err_msg = !empty($order_res[0]) && is_string($order_res[0]) ? $order_res[0] : "Order creation failed";
 		log_order_debug("Order insertion failed: " . $err_msg);
@@ -633,7 +633,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		echo json_encode($response);
 		return false;
 	}
-	$order_id = (int)$order_id;
+	$order_id = (int) $order_id;
 	log_order_debug("Order inserted successfully. Order ID: " . $order_id);
 	if (!empty($rp_order_id)) {
 		init_razorpay_orders_table($db);
@@ -2426,11 +2426,11 @@ if (isset($_POST['add_transaction']) && $_POST['add_transaction'] == true) {
 	$res = $db->getResult();
 
 	#Update Payment Status
-	if (!empty($order_id) && (int)$order_id > 0) {
+	if (!empty($order_id) && (int) $order_id > 0) {
 		$pdata = array(
 			'payment_status' => 1
 		);
-		$db->update('orders', $pdata, 'id=' . (int)$order_id);
+		$db->update('orders', $pdata, 'id=' . (int) $order_id);
 
 		$function->send_order_confirmation($order_id);
 		$subject = "New order placed for $app_name";
@@ -2463,7 +2463,7 @@ if (isset($_POST['update_payment'])) {
 	$db->sql("SELECT id FROM transactions WHERE txn_id = '$txn_id' LIMIT 1");
 	$chk_txn = $db->getResult();
 	if (!empty($chk_txn)) {
-		if (!empty($order_id) && (int)$order_id > 0) {
+		if (!empty($order_id) && (int) $order_id > 0) {
 			$db->sql("UPDATE orders SET payment_status = 1 WHERE id = '$order_id'");
 			$db->sql("UPDATE transactions SET order_id = '$order_id' WHERE id = '" . $chk_txn[0]['id'] . "' AND (order_id = '0' OR order_id = '')");
 		}
@@ -2485,8 +2485,8 @@ if (isset($_POST['update_payment'])) {
 	);
 	$db->insert('transactions', $data);  // Table name, column names and respective values
 	$res = $db->getResult();
-	if (!empty($order_id) && (int)$order_id > 0) {
-		$sql = "UPDATE orders SET payment_method='" . $type . "' WHERE id =" . (int)$order_id;
+	if (!empty($order_id) && (int) $order_id > 0) {
+		$sql = "UPDATE orders SET payment_method='" . $type . "' WHERE id =" . (int) $order_id;
 		$db->sql($sql);
 	}
 	$response['error'] = false;

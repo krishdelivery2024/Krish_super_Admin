@@ -3743,31 +3743,57 @@ $is_restricted_seller_footer = ($is_seller_footer && !$is_admin_mode_footer);
     </script>
     <script>
         $(document).ready(function () {
+            var start = moment();
+            var end = moment();
+            if (!$('#start_date').val()) {
+                $('#start_date').val(start.format('YYYY-MM-DD'));
+            }
+            if (!$('#end_date').val()) {
+                $('#end_date').val(end.format('YYYY-MM-DD'));
+            }
+
             $('#date').daterangepicker({
                 "autoApply": true,
                 "showDropdowns": true,
                 "alwaysShowCalendars": true,
-                "startDate": moment(),
-                "endDate": moment(),
+                "startDate": start,
+                "endDate": end,
+                "ranges": {
+                    'Today': [moment(), moment()],
+                    'Yesterday': [moment().subtract(1, 'days'), moment().subtract(1, 'days')],
+                    'Last 7 Days': [moment().subtract(6, 'days'), moment()],
+                    'Last 30 Days': [moment().subtract(29, 'days'), moment()],
+                    'This Month': [moment().startOf('month'), moment().endOf('month')],
+                    'Last Month': [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')],
+                    'All Time': [moment('2020-01-01'), moment()]
+                },
                 "locale": {
                     "format": "DD/MM/YYYY",
-                    "separator": " - "
+                    "separator": " - ",
+                    "cancelLabel": "Clear"
                 },
             });
 
             $('#date').on('apply.daterangepicker', function (ev, picker) {
-                var drp = $('#date').data('daterangepicker');
-                $('#start_date').val(drp.startDate.format('YYYY-MM-DD'));
-                $('#end_date').val(drp.endDate.format('YYYY-MM-DD'));
-            });
-            $('#date').on('apply.daterangepicker', function (ev, picker) {
-                var drp = $('#date').data('daterangepicker');
-                $('#start_date').val(drp.startDate.format('YYYY-MM-DD'));
-                $('#end_date').val(drp.endDate.format('YYYY-MM-DD'));
+                if (picker.startDate.format('YYYY-MM-DD') === '2020-01-01') {
+                    $('#start_date').val('');
+                    $('#end_date').val('');
+                    $('#date').val('All Time');
+                } else {
+                    $('#start_date').val(picker.startDate.format('YYYY-MM-DD'));
+                    $('#end_date').val(picker.endDate.format('YYYY-MM-DD'));
+                }
                 $('#order_list').bootstrapTable('refresh');
             });
+
+            $('#date').on('cancel.daterangepicker', function (ev, picker) {
+                $('#start_date').val('');
+                $('#end_date').val('');
+                $(this).val('All Orders');
+                $('#order_list').bootstrapTable('refresh');
+            });
+
             $('#filter_order').on('change', function () {
-                //   alert('change');
                 $('#order_list').bootstrapTable('refresh');
             });
         });

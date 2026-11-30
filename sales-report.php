@@ -73,6 +73,13 @@ function exportStatusFormatter(value) {
 }
 
 $(document).ready(function(){
+    if (!$('#start_from').val()) {
+        $('#start_from').val(moment().format('YYYY-MM-DD'));
+    }
+    if (!$('#end_to').val()) {
+        $('#end_to').val(moment().format('YYYY-MM-DD'));
+    }
+
     if ($.fn.bootstrapTable && $.fn.bootstrapTable.defaults) {
         var _expOpts = $.fn.bootstrapTable.defaults.exportOptions || {};
         _expOpts.onCellHtmlData = function($cell, rowIndex, colIndex, html) {

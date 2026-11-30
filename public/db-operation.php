@@ -1974,6 +1974,10 @@ if(isset($_POST['toggle_store_status']) && $_POST['toggle_store_status'] == 1){
     $sql = "UPDATE `seller` SET `store_status` = '$new_status' WHERE `id` = $seller_id";
     if($db->sql($sql)){
         $status_text = ($new_status === 'true') ? 'Opened' : 'Closed';
+        try {
+            $fn->send_notification_to_seller($seller_id, "Store Status Update", "Your store is now " . $status_text, "store_status", 0, $new_status);
+        } catch(Exception $e) {
+        } catch(Error $e) {}
         echo json_encode(array('error' => false, 'message' => "Store is now $status_text!"));
     }else{
         echo json_encode(array('error' => true, 'message' => 'Failed to update store status in database.'));

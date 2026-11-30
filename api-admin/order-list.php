@@ -234,46 +234,38 @@ if(isset($_POST['type'])){
         }
 
     }else if($_POST['type']=="store_settings") {
-    $seller_id = (isset($_POST['seller_id'])) ? $db->escapeString($fn->xss_clean($_POST['seller_id'])) : "";
-	$response = array();
-	$sql_query = "SELECT * FROM seller WHERE id = '".$seller_id."' AND status = '1'";
-	$db->sql($sql_query);
-	$res=$db->getResult();
-	$num = $db->numRows($res);
-		if($num >0){
+        $seller_id = (isset($_POST['seller_id'])) ? $db->escapeString($fn->xss_clean($_POST['seller_id'])) : "";
+        $response = array();
+        $sql_query = "SELECT * FROM seller WHERE id = '".$seller_id."' AND status = '1'";
+        $db->sql($sql_query);
+        $res=$db->getResult();
+        $num = $db->numRows($res);
+        if($num >0){
+            if(isset($_POST['store_status']) && $_POST['store_status'] !== ''){
+                $input_status = trim($fn->xss_clean($_POST['store_status']));
+                $update_store_status = ($input_status === 'true' || $input_status === '1') ? 'true' : 'false';
+                $sql = 'UPDATE `seller` SET `store_status`="'.$update_store_status.'" WHERE `id`="'.$seller_id.'"';
+                $db->sql($sql);
 
-            $store_status = $res[0]['store_status'];
-            
-            
-            
-            if($store_status == 'true'){
-                $update_store_status = 'false';
-            }else{
-                $update_store_status = 'true';
+                $sql_query = "SELECT * FROM seller WHERE id = '".$seller_id."' AND status = '1'";
+                $db->sql($sql_query);
+                $res11=$db->getResult();
+
+                $response['error']=false;
+                $response['data'] = $res11;
+                $response['message'] = "Store status updated Successful!";
+            } else {
+                $response['error']=false;
+                $response['data'] = $res;
+                $response['message'] = "Store status fetched Successful!";
             }
-            
-                    
-            $sql = 'UPDATE `seller` SET `store_status`="'.$update_store_status.'" WHERE `id`="'.$seller_id.'"';
-		    $db->sql($sql);
-		    
-		    
-		    $sql_query = "SELECT * FROM seller WHERE id = '".$seller_id."' AND status = '1'";
-        	$db->sql($sql_query);
-        	$res11=$db->getResult();
-		    
-		    
-
-    		$response['error']=false;
-            $response['data'] = $res11;
-    		$response['message'] = "Store status updated Successful!";
-    				
-	    }else{
-			$response['error'] = true;
+        }else{
+            $response['error'] = true;
             $response['data'] = [];
-			$response['message'] = "Invalid Seller Details!";
-		}
+            $response['message'] = "Invalid Seller Details!";
+        }
 
-}else{
+    }else{
     $response['error']     = true;
 	$response['message']   = "Something went Wrong";
         }

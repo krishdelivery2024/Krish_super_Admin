@@ -5,7 +5,8 @@
  */
 
 if (!function_exists('log_razorpay_webhook')) {
-    function log_razorpay_webhook($message) {
+    function log_razorpay_webhook($message)
+    {
         $logPath = __DIR__ . "/razorpay_webhook.log";
         $myfile = @fopen($logPath, "a");
         if ($myfile) {
@@ -18,9 +19,11 @@ if (!function_exists('log_razorpay_webhook')) {
 }
 
 if (!function_exists('init_razorpay_orders_table')) {
-    function init_razorpay_orders_table($db) {
+    function init_razorpay_orders_table($db)
+    {
         static $initialized = false;
-        if ($initialized) return true;
+        if ($initialized)
+            return true;
 
         $sql = "CREATE TABLE IF NOT EXISTS `razorpay_orders` (
           `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -52,7 +55,8 @@ if (!function_exists('execute_order_placement')) {
      * Executes order placement given a standardized parameters array.
      * Can be invoked either by app POST request or Razorpay Webhook.
      */
-    function execute_order_placement($params, $db, $function) {
+    function execute_order_placement($params, $db, $function)
+    {
         init_razorpay_orders_table($db);
 
         $rp_order_id = isset($params['razorpay_order_id']) ? $db->escapeString($function->xss_clean($params['razorpay_order_id'])) : '';
@@ -62,9 +66,9 @@ if (!function_exists('execute_order_placement')) {
         if (!empty($rp_order_id)) {
             $db->sql("SELECT local_order_id FROM razorpay_orders WHERE razorpay_order_id = '$rp_order_id' AND local_order_id > 0 LIMIT 1");
             $ex_rp = $db->getResult();
-            if (!empty($ex_rp) && (int)$ex_rp[0]['local_order_id'] > 0) {
+            if (!empty($ex_rp) && (int) $ex_rp[0]['local_order_id'] > 0) {
                 log_razorpay_webhook("execute_order_placement: Order already exists for rp_order $rp_order_id -> #" . $ex_rp[0]['local_order_id']);
-                return array('error' => false, 'order_id' => (int)$ex_rp[0]['local_order_id'], 'message' => 'Order already placed.');
+                return array('error' => false, 'order_id' => (int) $ex_rp[0]['local_order_id'], 'message' => 'Order already placed.');
             }
         }
 
@@ -72,9 +76,9 @@ if (!function_exists('execute_order_placement')) {
         if (!empty($payment_id)) {
             $db->sql("SELECT order_id FROM transactions WHERE txn_id = '$payment_id' AND order_id > 0 LIMIT 1");
             $ex_tx = $db->getResult();
-            if (!empty($ex_tx) && (int)$ex_tx[0]['order_id'] > 0) {
+            if (!empty($ex_tx) && (int) $ex_tx[0]['order_id'] > 0) {
                 log_razorpay_webhook("execute_order_placement: Order already exists for payment_id $payment_id -> #" . $ex_tx[0]['order_id']);
-                return array('error' => false, 'order_id' => (int)$ex_tx[0]['order_id'], 'message' => 'Order already placed.');
+                return array('error' => false, 'order_id' => (int) $ex_tx[0]['order_id'], 'message' => 'Order already placed.');
             }
         }
 
@@ -99,9 +103,12 @@ if (!function_exists('execute_order_placement')) {
             $db->sql("SELECT name, mobile, email FROM users WHERE id = '$user_id' LIMIT 1");
             $u_res = $db->getResult();
             if (!empty($u_res)) {
-                if (empty($name)) $name = $u_res[0]['name'];
-                if (empty($mobile)) $mobile = $u_res[0]['mobile'];
-                if (empty($email)) $email = $u_res[0]['email'];
+                if (empty($name))
+                    $name = $u_res[0]['name'];
+                if (empty($mobile))
+                    $mobile = $u_res[0]['mobile'];
+                if (empty($email))
+                    $email = $u_res[0]['email'];
             }
         }
 
@@ -156,8 +163,10 @@ if (!function_exists('execute_order_placement')) {
             $addr_res = $db->getResult();
             if (!empty($addr_res)) {
                 $address = $addr_res[0]['address'];
-                if (empty($latitude)) $latitude = $addr_res[0]['latitude'];
-                if (empty($longitude)) $longitude = $addr_res[0]['longitude'];
+                if (empty($latitude))
+                    $latitude = $addr_res[0]['latitude'];
+                if (empty($longitude))
+                    $longitude = $addr_res[0]['longitude'];
             }
         }
 
@@ -172,7 +181,7 @@ if (!function_exists('execute_order_placement')) {
         $fee_cfg = $db->getResult();
         $fee_settings = isset($fee_cfg[0]['value']) ? json_decode($fee_cfg[0]['value'], true) : array();
 
-        $order_zone_fees = $function->split_zone_fees((float)$total, $order_zone_id, $fee_settings);
+        $order_zone_fees = $function->split_zone_fees((float) $total, $order_zone_id, $fee_settings);
         $order_platform_fee = isset($order_zone_fees['platform_fee']) ? $order_zone_fees['platform_fee'] : 0.0;
         $order_convenience_fee = isset($order_zone_fees['convenience_fee']) ? $order_zone_fees['convenience_fee'] : 0.0;
 
@@ -189,30 +198,30 @@ if (!function_exists('execute_order_placement')) {
             $dm_store_lat = 0;
             $dm_store_long = 0;
             if (!empty($seller_id)) {
-                $db->sql("SELECT latitude, longitude FROM `seller` WHERE id = '" . (int)$seller_id . "' LIMIT 1");
+                $db->sql("SELECT latitude, longitude FROM `seller` WHERE id = '" . (int) $seller_id . "' LIMIT 1");
                 $dm_seller_rows = $db->getResult();
                 if (!empty($dm_seller_rows[0]['latitude'])) {
-                    $dm_store_lat = (float)$dm_seller_rows[0]['latitude'];
-                    $dm_store_long = (float)$dm_seller_rows[0]['longitude'];
+                    $dm_store_lat = (float) $dm_seller_rows[0]['latitude'];
+                    $dm_store_long = (float) $dm_seller_rows[0]['longitude'];
                 }
             }
             if ($dm_store_lat == 0 && isset($fee_settings['store_lattitude'])) {
-                $dm_store_lat = (float)$fee_settings['store_lattitude'];
+                $dm_store_lat = (float) $fee_settings['store_lattitude'];
             }
             if ($dm_store_long == 0 && isset($fee_settings['store_longitude'])) {
-                $dm_store_long = (float)$fee_settings['store_longitude'];
+                $dm_store_long = (float) $fee_settings['store_longitude'];
             }
 
             $tariff_data = !empty($dm_zone_cfg['in_persion_data']) ? $dm_zone_cfg['in_persion_data'] : (isset($dm_row['in_persion_data']) ? $dm_row['in_persion_data'] : array());
 
             if ($dm_dunzo_enable != '1' && !empty($tariff_data)) {
-                if ($dm_store_lat != 0 && $dm_store_long != 0 && (float)$latitude != 0 && (float)$longitude != 0) {
-                    $dm_charge = $function->get_food_delivery_charge($dm_store_lat, $dm_store_long, (float)$latitude, (float)$longitude, $tariff_data);
-                    if ($dm_charge['error'] === '' && (float)$dm_charge['delivery_charge'] > 0) {
+                if ($dm_store_lat != 0 && $dm_store_long != 0 && (float) $latitude != 0 && (float) $longitude != 0) {
+                    $dm_charge = $function->get_food_delivery_charge($dm_store_lat, $dm_store_long, (float) $latitude, (float) $longitude, $tariff_data);
+                    if ($dm_charge['error'] === '' && (float) $dm_charge['delivery_charge'] > 0) {
                         $delivery_charge = $dm_charge['delivery_charge'];
                     } else {
-                        $straight_dist = (float)$function->GetDeliveryDistance($dm_store_lat, (float)$latitude, $dm_store_long, (float)$longitude);
-                        $fallback_chg = (float)$function->food_delivery_tariff_charge(round($straight_dist, 2), $tariff_data);
+                        $straight_dist = (float) $function->GetDeliveryDistance($dm_store_lat, (float) $latitude, $dm_store_long, (float) $longitude);
+                        $fallback_chg = (float) $function->food_delivery_tariff_charge(round($straight_dist, 2), $tariff_data);
                         if ($fallback_chg > 0) {
                             $delivery_charge = $fallback_chg;
                         }
@@ -221,10 +230,10 @@ if (!function_exists('execute_order_placement')) {
             }
 
             // Fallback: If delivery charge is still 0 or empty for door delivery, use base slab
-            if ((float)$delivery_charge <= 0) {
+            if ((float) $delivery_charge <= 0) {
                 $decoded_t = is_string($tariff_data) ? json_decode($tariff_data, true) : $tariff_data;
-                if (!empty($decoded_t['first_km_amount']) && (float)$decoded_t['first_km_amount'] > 0) {
-                    $delivery_charge = (float)$decoded_t['first_km_amount'];
+                if (!empty($decoded_t['first_km_amount']) && (float) $decoded_t['first_km_amount'] > 0) {
+                    $delivery_charge = (float) $decoded_t['first_km_amount'];
                 } else {
                     $delivery_charge = 20.0;
                 }
@@ -234,7 +243,7 @@ if (!function_exists('execute_order_placement')) {
         // Seller & delivery commissions
         $order_seller_commission = 0.0;
         if (!empty($seller_id)) {
-            $db->sql("SELECT commission FROM `seller` WHERE id = '" . (int)$seller_id . "' LIMIT 1");
+            $db->sql("SELECT commission FROM `seller` WHERE id = '" . (int) $seller_id . "' LIMIT 1");
             $s_comm_res = $db->getResult();
             if (!empty($s_comm_res) && isset($s_comm_res[0]['commission']) && $s_comm_res[0]['commission'] !== '' && floatval($s_comm_res[0]['commission']) > 0) {
                 $order_seller_commission = floatval($s_comm_res[0]['commission']);
@@ -313,8 +322,8 @@ if (!function_exists('execute_order_placement')) {
             $price = $item_details[$i]['price'];
             $discounted_price = $item_details[$i]['discounted_price'];
             $vendor_price = $item_details[$i]['vendor_price'];
-            $is_offer = isset($item_details[$i]['is_offer']) ? (int)$item_details[$i]['is_offer'] : 0;
-            $offer_price = isset($item_details[$i]['offer_price']) ? (float)$item_details[$i]['offer_price'] : 0;
+            $is_offer = isset($item_details[$i]['is_offer']) ? (int) $item_details[$i]['is_offer'] : 0;
+            $offer_price = isset($item_details[$i]['offer_price']) ? (float) $item_details[$i]['offer_price'] : 0;
             $sgstp = isset($item_details[$i]['sgst']) ? $item_details[$i]['sgst'] : 0;
             $cgstp = isset($item_details[$i]['cgst']) ? $item_details[$i]['cgst'] : 0;
             $igstp = isset($item_details[$i]['igst']) ? $item_details[$i]['igst'] : 0;
@@ -405,7 +414,8 @@ if (!function_exists('process_razorpay_captured_payment')) {
     /**
      * Handles captured payment from Razorpay Webhook or manual resolution.
      */
-    function process_razorpay_captured_payment($payment_id, $rp_order_id, $amount, $contact = '', $email = '', $notes = array(), $db = null, $function = null) {
+    function process_razorpay_captured_payment($payment_id, $rp_order_id, $amount, $contact = '', $email = '', $notes = array(), $db = null, $function = null)
+    {
         init_razorpay_orders_table($db);
 
         $payment_id = $db->escapeString(trim($payment_id));
@@ -427,8 +437,8 @@ if (!function_exists('process_razorpay_captured_payment')) {
             $db->sql("SELECT id, order_id FROM transactions WHERE txn_id = '$payment_id' LIMIT 1");
             $existing_txn = $db->getResult();
             $txn_already_exists = !empty($existing_txn);
-            $existing_txn_id = $txn_already_exists ? (int)$existing_txn[0]['id'] : 0;
-            $linked_order_id = $txn_already_exists ? (int)$existing_txn[0]['order_id'] : 0;
+            $existing_txn_id = $txn_already_exists ? (int) $existing_txn[0]['id'] : 0;
+            $linked_order_id = $txn_already_exists ? (int) $existing_txn[0]['order_id'] : 0;
 
             if ($txn_already_exists && $linked_order_id > 0) {
                 log_razorpay_webhook("Payment $payment_id already exists in transactions linked to Order #$linked_order_id.");
@@ -436,7 +446,8 @@ if (!function_exists('process_razorpay_captured_payment')) {
                 if (!empty($rp_order_id)) {
                     $db->sql("UPDATE razorpay_orders SET local_order_id = '$linked_order_id', payment_id = '$payment_id', status = 'order_placed' WHERE razorpay_order_id = '$rp_order_id'");
                 }
-                if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                if ($has_lock)
+                    $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                 return array('status' => 'already_processed', 'order_id' => $linked_order_id);
             }
 
@@ -452,7 +463,7 @@ if (!function_exists('process_razorpay_captured_payment')) {
 
             // Case A: razorpay_orders record found
             if ($rp_record) {
-                $local_order_id = (int)$rp_record['local_order_id'];
+                $local_order_id = (int) $rp_record['local_order_id'];
 
                 // Case A1: App or previous webhook thread already placed the order, just link the transaction
                 if ($local_order_id > 0) {
@@ -474,7 +485,8 @@ if (!function_exists('process_razorpay_captured_payment')) {
                     }
                     $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', status = 'order_placed' WHERE id = '" . $rp_record['id'] . "'");
                     log_razorpay_webhook("Payment $payment_id linked to existing local order #$local_order_id.");
-                    if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                    if ($has_lock)
+                        $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                     return array('status' => 'order_linked', 'order_id' => $local_order_id);
                 }
 
@@ -508,12 +520,13 @@ if (!function_exists('process_razorpay_captured_payment')) {
                             }
                             $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', local_order_id = '$new_order_id', status = 'order_placed' WHERE id = '" . $rp_record['id'] . "'");
                             log_razorpay_webhook("Order #$new_order_id placed successfully via webhook payload for payment $payment_id.");
-                            if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                            if ($has_lock)
+                                $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                             return array('status' => 'order_created', 'order_id' => $new_order_id);
                         } else {
                             $fail_reason = isset($place_res['message']) ? $place_res['message'] : 'Auto-order execution failed';
                             log_razorpay_webhook("Failed placing order from saved payload: " . $fail_reason);
-                            $user_id = (int)$rp_record['user_id'];
+                            $user_id = (int) $rp_record['user_id'];
                             if (!$txn_already_exists) {
                                 $txn_data = array(
                                     'user_id' => $user_id,
@@ -528,13 +541,14 @@ if (!function_exists('process_razorpay_captured_payment')) {
                                 $db->insert('transactions', $txn_data);
                             }
                             $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', status = 'captured_unlinked' WHERE id = '" . $rp_record['id'] . "'");
-                            if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                            if ($has_lock)
+                                $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                             return array('status' => 'recorded_unlinked', 'user_id' => $user_id, 'reason' => $fail_reason);
                         }
                     }
                 } else {
                     // Record exists in razorpay_orders but has no payload
-                    $user_id = (int)$rp_record['user_id'];
+                    $user_id = (int) $rp_record['user_id'];
                     if (!$txn_already_exists) {
                         $txn_data = array(
                             'user_id' => $user_id,
@@ -549,14 +563,16 @@ if (!function_exists('process_razorpay_captured_payment')) {
                         $db->insert('transactions', $txn_data);
                     }
                     $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', status = 'captured_unlinked' WHERE id = '" . $rp_record['id'] . "'");
-                    if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                    if ($has_lock)
+                        $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                     return array('status' => 'recorded_unlinked', 'user_id' => $user_id);
                 }
             }
 
             // If transaction already existed with order_id = 0 and no rp_record could recover it:
             if ($txn_already_exists) {
-                if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                if ($has_lock)
+                    $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                 return array('status' => 'already_processed', 'order_id' => 0);
             }
 
@@ -564,7 +580,7 @@ if (!function_exists('process_razorpay_captured_payment')) {
             // Find user by phone number or email
             $user_id = 0;
             if (!empty($notes['user_id'])) {
-                $user_id = (int)$notes['user_id'];
+                $user_id = (int) $notes['user_id'];
             }
 
             if (empty($user_id) && !empty($contact)) {
@@ -573,7 +589,7 @@ if (!function_exists('process_razorpay_captured_payment')) {
                     $db->sql("SELECT id FROM users WHERE mobile LIKE '%$clean_phone' LIMIT 1");
                     $u_res = $db->getResult();
                     if (!empty($u_res)) {
-                        $user_id = (int)$u_res[0]['id'];
+                        $user_id = (int) $u_res[0]['id'];
                     }
                 }
             }
@@ -582,7 +598,7 @@ if (!function_exists('process_razorpay_captured_payment')) {
                 $db->sql("SELECT id FROM users WHERE email = '" . $db->escapeString($email) . "' LIMIT 1");
                 $u_res = $db->getResult();
                 if (!empty($u_res)) {
-                    $user_id = (int)$u_res[0]['id'];
+                    $user_id = (int) $u_res[0]['id'];
                 }
             }
 
@@ -613,13 +629,16 @@ if (!function_exists('process_razorpay_captured_payment')) {
 
             log_razorpay_webhook("Recorded orphan payment $payment_id for user #$user_id as captured_unlinked.");
 
-            if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+            if ($has_lock)
+                $db->sql("SELECT RELEASE_LOCK('$lock_name')");
             return array('status' => 'recorded_unlinked', 'user_id' => $user_id);
         } catch (Exception $e) {
-            if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+            if ($has_lock)
+                $db->sql("SELECT RELEASE_LOCK('$lock_name')");
             throw $e;
         } catch (Error $e) {
-            if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+            if ($has_lock)
+                $db->sql("SELECT RELEASE_LOCK('$lock_name')");
             throw $e;
         }
     }
