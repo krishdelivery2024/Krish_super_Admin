@@ -86,9 +86,39 @@ if ($event === 'payment.captured') {
         $rp_order_id = $order['id'];
         $amount = (float)$order['amount'] / 100.0;
 
-        // Payment entity is usually bundled under payment
+        $payment = null;
         if (isset($data['payload']['payment']['entity'])) {
             $payment = $data['payload']['payment']['entity'];
+        }
+
+        // If payment entity is not bundled in payload, fetch from Razorpay API
+        if (!$payment) {
+            $pay_settings = $fn->get_settings('payment_methods', true);
+            $key = isset($pay_settings['razorpay_key']) ? $pay_settings['razorpay_key'] : '';
+            $secret = isset($pay_settings['razorpay_secret_key']) ? $pay_settings['razorpay_secret_key'] : '';
+            if (!empty($key) && !empty($secret)) {
+                try {
+                    require_once(__DIR__ . '/razorpay/Razorpay.php');
+                    $api = new \Razorpay\Api\Api($key, $secret);
+                    $order_payments = $api->order->fetch($rp_order_id)->payments();
+                    if (!empty($order_payments) && isset($order_payments['items']) && count($order_payments['items']) > 0) {
+                        foreach ($order_payments['items'] as $p_item) {
+                            if ($p_item['status'] === 'captured') {
+                                $payment = $p_item;
+                                break;
+                            }
+                        }
+                        if (!$payment) {
+                            $payment = $order_payments['items'][0];
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    log_razorpay_webhook("Could not fetch payments for order $rp_order_id: " . $e->getMessage());
+                }
+            }
+        }
+
+        if ($payment) {
             $payment_id = $payment['id'];
             $contact = isset($payment['contact']) ? $payment['contact'] : '';
             $email = isset($payment['email']) ? $payment['email'] : '';
@@ -105,7 +135,18 @@ if ($event === 'payment.captured') {
                 $fn
             );
         } else {
-            log_razorpay_webhook("order.paid received for $rp_order_id without payment entity.");
+            log_razorpay_webhook("order.paid received for $rp_order_id without payment entity; attempting fallback recovery.");
+            $payment_id = 'order_paid_' . $rp_order_id;
+            $result = process_razorpay_captured_payment(
+                $payment_id,
+                $rp_order_id,
+                $amount,
+                '',
+                '',
+                array(),
+                $db,
+                $fn
+            );
         }
     }
 }

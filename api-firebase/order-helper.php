@@ -426,15 +426,15 @@ if (!function_exists('process_razorpay_captured_payment')) {
             // 1. Check if transaction is already recorded
             $db->sql("SELECT id, order_id FROM transactions WHERE txn_id = '$payment_id' LIMIT 1");
             $existing_txn = $db->getResult();
-            if (!empty($existing_txn)) {
-                $linked_order_id = (int)$existing_txn[0]['order_id'];
-                log_razorpay_webhook("Payment $payment_id already exists in transactions (ID: " . $existing_txn[0]['id'] . ", Order: " . $linked_order_id . ").");
-                // If linked to an order, ensure payment_status = 1
-                if ($linked_order_id > 0) {
-                    $db->sql("UPDATE orders SET payment_status = 1 WHERE id = '$linked_order_id'");
-                    if (!empty($rp_order_id)) {
-                        $db->sql("UPDATE razorpay_orders SET local_order_id = '$linked_order_id', payment_id = '$payment_id', status = 'order_placed' WHERE razorpay_order_id = '$rp_order_id'");
-                    }
+            $txn_already_exists = !empty($existing_txn);
+            $existing_txn_id = $txn_already_exists ? (int)$existing_txn[0]['id'] : 0;
+            $linked_order_id = $txn_already_exists ? (int)$existing_txn[0]['order_id'] : 0;
+
+            if ($txn_already_exists && $linked_order_id > 0) {
+                log_razorpay_webhook("Payment $payment_id already exists in transactions linked to Order #$linked_order_id.");
+                $db->sql("UPDATE orders SET payment_status = 1 WHERE id = '$linked_order_id'");
+                if (!empty($rp_order_id)) {
+                    $db->sql("UPDATE razorpay_orders SET local_order_id = '$linked_order_id', payment_id = '$payment_id', status = 'order_placed' WHERE razorpay_order_id = '$rp_order_id'");
                 }
                 if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                 return array('status' => 'already_processed', 'order_id' => $linked_order_id);
@@ -457,17 +457,21 @@ if (!function_exists('process_razorpay_captured_payment')) {
                 // Case A1: App or previous webhook thread already placed the order, just link the transaction
                 if ($local_order_id > 0) {
                     $db->sql("UPDATE orders SET payment_status = 1 WHERE id = '$local_order_id'");
-                    $txn_data = array(
-                        'user_id' => $rp_record['user_id'],
-                        'order_id' => $local_order_id,
-                        'type' => 'razorpay',
-                        'txn_id' => $payment_id,
-                        'amount' => $amount,
-                        'status' => 'success',
-                        'message' => 'Payment captured via Razorpay Webhook',
-                        'transaction_date' => date('Y-m-d H:i:s')
-                    );
-                    $db->insert('transactions', $txn_data);
+                    if ($txn_already_exists) {
+                        $db->sql("UPDATE transactions SET order_id = '$local_order_id', status = 'success' WHERE id = '$existing_txn_id'");
+                    } else {
+                        $txn_data = array(
+                            'user_id' => $rp_record['user_id'],
+                            'order_id' => $local_order_id,
+                            'type' => 'razorpay',
+                            'txn_id' => $payment_id,
+                            'amount' => $amount,
+                            'status' => 'success',
+                            'message' => 'Payment captured via Razorpay Webhook',
+                            'transaction_date' => date('Y-m-d H:i:s')
+                        );
+                        $db->insert('transactions', $txn_data);
+                    }
                     $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', status = 'order_placed' WHERE id = '" . $rp_record['id'] . "'");
                     log_razorpay_webhook("Payment $payment_id linked to existing local order #$local_order_id.");
                     if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
@@ -476,7 +480,7 @@ if (!function_exists('process_razorpay_captured_payment')) {
 
                 // Case A2: App crashed/closed, but order_payload was saved! Place order now!
                 if (!empty($rp_record['order_payload'])) {
-                    // Mark status = 'processing' immediately so no other thread attempts order creation
+                    // Mark status = 'processing' temporarily
                     $db->sql("UPDATE razorpay_orders SET status = 'processing', payment_id = '$payment_id' WHERE id = '" . $rp_record['id'] . "'");
 
                     $payload = json_decode($rp_record['order_payload'], true);
@@ -487,27 +491,73 @@ if (!function_exists('process_razorpay_captured_payment')) {
                         $place_res = execute_order_placement($payload, $db, $function);
                         if (!$place_res['error'] && $place_res['order_id'] > 0) {
                             $new_order_id = $place_res['order_id'];
-                            // Record transaction immediately
-                            $txn_data = array(
-                                'user_id' => $rp_record['user_id'],
-                                'order_id' => $new_order_id,
-                                'type' => 'razorpay',
-                                'txn_id' => $payment_id,
-                                'amount' => $amount,
-                                'status' => 'success',
-                                'message' => 'Order created automatically via Razorpay Webhook',
-                                'transaction_date' => date('Y-m-d H:i:s')
-                            );
-                            $db->insert('transactions', $txn_data);
+                            if ($txn_already_exists) {
+                                $db->sql("UPDATE transactions SET order_id = '$new_order_id', status = 'success', message = 'Order recovered and created automatically' WHERE id = '$existing_txn_id'");
+                            } else {
+                                $txn_data = array(
+                                    'user_id' => $rp_record['user_id'],
+                                    'order_id' => $new_order_id,
+                                    'type' => 'razorpay',
+                                    'txn_id' => $payment_id,
+                                    'amount' => $amount,
+                                    'status' => 'success',
+                                    'message' => 'Order created automatically via Razorpay Webhook',
+                                    'transaction_date' => date('Y-m-d H:i:s')
+                                );
+                                $db->insert('transactions', $txn_data);
+                            }
                             $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', local_order_id = '$new_order_id', status = 'order_placed' WHERE id = '" . $rp_record['id'] . "'");
                             log_razorpay_webhook("Order #$new_order_id placed successfully via webhook payload for payment $payment_id.");
                             if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
                             return array('status' => 'order_created', 'order_id' => $new_order_id);
                         } else {
-                            log_razorpay_webhook("Failed placing order from saved payload: " . $place_res['message']);
+                            $fail_reason = isset($place_res['message']) ? $place_res['message'] : 'Auto-order execution failed';
+                            log_razorpay_webhook("Failed placing order from saved payload: " . $fail_reason);
+                            $user_id = (int)$rp_record['user_id'];
+                            if (!$txn_already_exists) {
+                                $txn_data = array(
+                                    'user_id' => $user_id,
+                                    'order_id' => 0,
+                                    'type' => 'razorpay',
+                                    'txn_id' => $payment_id,
+                                    'amount' => $amount,
+                                    'status' => 'success',
+                                    'message' => 'Payment captured, auto-order failed: ' . $fail_reason,
+                                    'transaction_date' => date('Y-m-d H:i:s')
+                                );
+                                $db->insert('transactions', $txn_data);
+                            }
+                            $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', status = 'captured_unlinked' WHERE id = '" . $rp_record['id'] . "'");
+                            if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                            return array('status' => 'recorded_unlinked', 'user_id' => $user_id, 'reason' => $fail_reason);
                         }
                     }
+                } else {
+                    // Record exists in razorpay_orders but has no payload
+                    $user_id = (int)$rp_record['user_id'];
+                    if (!$txn_already_exists) {
+                        $txn_data = array(
+                            'user_id' => $user_id,
+                            'order_id' => 0,
+                            'type' => 'razorpay',
+                            'txn_id' => $payment_id,
+                            'amount' => $amount,
+                            'status' => 'success',
+                            'message' => 'Payment captured via Razorpay (No order payload available)',
+                            'transaction_date' => date('Y-m-d H:i:s')
+                        );
+                        $db->insert('transactions', $txn_data);
+                    }
+                    $db->sql("UPDATE razorpay_orders SET payment_id = '$payment_id', status = 'captured_unlinked' WHERE id = '" . $rp_record['id'] . "'");
+                    if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                    return array('status' => 'recorded_unlinked', 'user_id' => $user_id);
                 }
+            }
+
+            // If transaction already existed with order_id = 0 and no rp_record could recover it:
+            if ($txn_already_exists) {
+                if ($has_lock) $db->sql("SELECT RELEASE_LOCK('$lock_name')");
+                return array('status' => 'already_processed', 'order_id' => 0);
             }
 
             // Case B: Orphan payment / No saved payload (like direct or unlinked payments)

@@ -1773,6 +1773,99 @@ if(isset($_POST['sync_razorpay_payment'])){
     exit;
 }
 
+// Auto-sync recent captured payments from Razorpay API (e.g. last 50 payments)
+if(isset($_POST['sync_recent_razorpay_payments'])){
+    if (ob_get_length()) ob_clean();
+    header('Content-Type: application/json; charset=utf-8');
+
+    require_once(__DIR__ . '/../api-firebase/razorpay/Razorpay.php');
+    require_once(__DIR__ . '/../api-firebase/order-helper.php');
+    $pay_settings = $fn->get_settings('payment_methods', true);
+    $key = isset($pay_settings['razorpay_key']) ? $pay_settings['razorpay_key'] : '';
+    $secret = isset($pay_settings['razorpay_secret_key']) ? $pay_settings['razorpay_secret_key'] : '';
+
+    if(empty($key) || empty($secret)){
+        echo json_encode(array('error' => true, 'message' => 'Razorpay credentials not configured in settings.'));
+        exit;
+    }
+
+    try {
+        $api = new \Razorpay\Api\Api($key, $secret);
+        $count = isset($_POST['count']) ? min(100, max(10, (int)$_POST['count'])) : 50;
+        $payments = $api->payment->all(array('count' => $count));
+
+        $total_scanned = 0;
+        $captured_count = 0;
+        $recovered_orders = 0;
+        $unlinked_recorded = 0;
+        $already_linked = 0;
+        $details = array();
+
+        if(!empty($payments) && isset($payments['items'])){
+            foreach($payments['items'] as $p){
+                $total_scanned++;
+                if($p['status'] !== 'captured'){
+                    continue;
+                }
+                $captured_count++;
+                $p_id = $p['id'];
+                $p_amount = (float)$p['amount'] / 100.0;
+                $p_contact = isset($p['contact']) ? $p['contact'] : '';
+                $p_email = isset($p['email']) ? $p['email'] : '';
+                $p_order_id = isset($p['order_id']) ? $p['order_id'] : '';
+                $p_notes = isset($p['notes']) ? (array)$p['notes'] : array();
+
+                // Check if already in transactions with order_id > 0
+                $db->sql("SELECT id, order_id FROM transactions WHERE txn_id = '$p_id' LIMIT 1");
+                $chk = $db->getResult();
+                if(!empty($chk) && (int)$chk[0]['order_id'] > 0){
+                    $already_linked++;
+                    continue;
+                }
+
+                $res = process_razorpay_captured_payment(
+                    $p_id,
+                    $p_order_id,
+                    $p_amount,
+                    $p_contact,
+                    $p_email,
+                    $p_notes,
+                    $db,
+                    $fn
+                );
+
+                if(isset($res['status'])){
+                    if($res['status'] === 'order_created' || $res['status'] === 'order_linked'){
+                        $recovered_orders++;
+                        $details[] = "Payment $p_id: Order #" . $res['order_id'] . " recovered/linked.";
+                    } elseif($res['status'] === 'recorded_unlinked'){
+                        $unlinked_recorded++;
+                        $details[] = "Payment $p_id: Captured without order, logged as unlinked payment.";
+                    } elseif($res['status'] === 'already_processed'){
+                        $already_linked++;
+                    }
+                }
+            }
+        }
+
+        if (ob_get_length()) ob_clean();
+        echo json_encode(array(
+            'error' => false,
+            'message' => "Sync complete. Scanned $total_scanned payments ($captured_count captured). Recovered $recovered_orders orders, logged $unlinked_recorded unlinked payments ($already_linked already linked).",
+            'total_scanned' => $total_scanned,
+            'captured_count' => $captured_count,
+            'recovered_orders' => $recovered_orders,
+            'unlinked_recorded' => $unlinked_recorded,
+            'already_linked' => $already_linked,
+            'details' => $details
+        ));
+    } catch (\Throwable $e) {
+        if (ob_get_length()) ob_clean();
+        echo json_encode(array('error' => true, 'message' => 'Razorpay / System error: ' . $e->getMessage()));
+    }
+    exit;
+}
+
 // Create order from cart for an unlinked payment
 if(isset($_POST['create_order_from_cart'])){
     if (ob_get_length()) ob_clean();

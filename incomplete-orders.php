@@ -40,19 +40,20 @@ if(!empty($permissions['orders']['read']) || (isset($_SESSION['role']) && ($_SES
             <!-- Quick Razorpay Payment Sync / Lookup Box -->
             <div class="recovery-card">
                 <div class="row">
-                    <div class="col-md-8">
-                        <label class="control-label" style="font-size: 14px;"><i class="fa fa-refresh text-primary"></i> Sync Razorpay Payment (e.g. <code>pay_TwQMmnBuHG67w4</code>):</label>
+                    <div class="col-md-7">
+                        <label class="control-label" style="font-size: 14px;"><i class="fa fa-refresh text-primary"></i> Sync Razorpay Payment (e.g. <code>pay_U62ig8p4oQyHZ6</code>):</label>
                         <div class="input-group">
                             <input type="text" id="razorpay_payment_input" class="form-control" placeholder="Paste Payment ID here (pay_...)" autocomplete="off">
                             <span class="input-group-btn">
                                 <button type="button" class="btn btn-primary" id="btn_sync_payment"><i class="fa fa-search"></i> Fetch & Sync Payment</button>
                             </span>
                         </div>
-                        <small class="text-muted">If a customer paid on Razorpay but the order did not appear due to an app disconnection, paste the payment ID here to recover it instantly.</small>
+                        <small class="text-muted">If a customer paid on Razorpay but the order did not appear, paste the payment ID here to recover it instantly.</small>
                     </div>
-                    <div class="col-md-4 text-right">
+                    <div class="col-md-5 text-right">
                         <div style="margin-top: 25px;">
-                            <span class="label label-info" style="font-size: 12px; padding: 6px 12px;"><i class="fa fa-info-circle"></i> Webhook: <code>/api-firebase/razorpay-webhook.php</code></span>
+                            <button type="button" class="btn btn-success" id="btn_sync_all_recent"><i class="fa fa-cloud-download"></i> Auto-Sync Recent Captured Payments</button>
+                            <span class="label label-info" style="font-size: 12px; padding: 6px 12px; margin-left: 5px;"><i class="fa fa-info-circle"></i> Webhook: <code>/api-firebase/razorpay-webhook.php</code></span>
                         </div>
                     </div>
                 </div>
@@ -210,6 +211,50 @@ $(document).ready(function(){
                     }
                 }
                 $('#sync_result_box').removeClass('alert-success').addClass('alert alert-danger').html('<strong>Error:</strong> ' + msg).show();
+            }
+        });
+    });
+
+    // Auto-sync recent captured payments button
+    $('#btn_sync_all_recent').on('click', function(){
+        var $btn = $(this);
+        $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Scanning Razorpay...');
+        $('#sync_result_box').removeClass('alert-danger alert-success').addClass('alert alert-info').html('<i class="fa fa-spinner fa-spin"></i> Scanning recent captured payments on Razorpay and syncing... Please wait.').show();
+
+        $.ajax({
+            type: 'POST',
+            url: 'public/db-operation.php',
+            data: { sync_recent_razorpay_payments: 1, count: 50 },
+            dataType: 'json',
+            success: function(resp){
+                $btn.prop('disabled', false).html('<i class="fa fa-cloud-download"></i> Auto-Sync Recent Captured Payments');
+                if(resp.error){
+                    $('#sync_result_box').removeClass('alert-info alert-success').addClass('alert alert-danger').html('<strong>Error:</strong> ' + resp.message).show();
+                } else {
+                    var html = '<strong>' + resp.message + '</strong>';
+                    if(resp.details && resp.details.length > 0){
+                        html += '<ul style="margin-top: 8px; margin-bottom: 0;">';
+                        for(var i = 0; i < resp.details.length; i++){
+                            html += '<li>' + resp.details[i] + '</li>';
+                        }
+                        html += '</ul>';
+                    }
+                    $('#sync_result_box').removeClass('alert-info alert-danger').addClass('alert alert-success').html(html).show();
+                    $('#unlinked_payments_table').bootstrapTable('refresh');
+                }
+            },
+            error: function(xhr, status, err){
+                $btn.prop('disabled', false).html('<i class="fa fa-cloud-download"></i> Auto-Sync Recent Captured Payments');
+                var msg = err;
+                if(xhr && xhr.responseText){
+                    try {
+                        var json = JSON.parse(xhr.responseText);
+                        if(json && json.message) msg = json.message;
+                    } catch(e) {
+                        msg = xhr.responseText.replace(/<[^>]*>?/gm, '').substring(0, 200) || err;
+                    }
+                }
+                $('#sync_result_box').removeClass('alert-info alert-success').addClass('alert alert-danger').html('<strong>Error:</strong> ' + msg).show();
             }
         });
     });

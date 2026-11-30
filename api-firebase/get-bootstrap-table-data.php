@@ -237,7 +237,9 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 				if (!empty($item['measurement']) || !empty($item['mesurement_unit_name'])) {
 					$temp .= " <small class='text-muted'>(" . htmlspecialchars(trim($item['measurement'] . " " . $item['mesurement_unit_name'])) . ")</small>";
 				}
-				$temp .= " <span class='text-muted pull-right'>₹" . ($item['quantity'] * $item['price']) . "</span>";
+				$selling_price = (!empty($item['discounted_price']) && (float) $item['discounted_price'] > 0) ? (float) $item['discounted_price'] : (float) $item['price'];
+				$item_total = (!empty($item['sub_total']) && (float) $item['sub_total'] > 0) ? (float) $item['sub_total'] : ($item['quantity'] * $selling_price);
+				$temp .= " <span class='text-muted pull-right'>₹" . $item_total . "</span>";
 				$temp .= "</div>";
 				$total_amt += $item['sub_total'];
 			}
@@ -587,7 +589,9 @@ if (isset($_GET['table']) && $_GET['table'] == 'incomplte_orders') {
 		$temp = '';
 		$total_amt = 0;
 		foreach ($items as $item) {
-			$temp .= "<b>ID :</b>" . $item['id'] . "<b> Product Variant Id :</b> " . $item['product_variant_id'] . "<b> Name : </b>" . $item['name'] . " <b>Unit : </b>" . $item['measurement'] . " " . $item['mesurement_unit_name'] . " <b>Price : </b>" . $item['price'] . " <b>QTY : </b>" . $item['quantity'] . " <b>Subtotal : </b>" . $item['quantity'] * $item['price'] . "<br>------<br>";
+			$selling_price = (!empty($item['discounted_price']) && (float) $item['discounted_price'] > 0) ? (float) $item['discounted_price'] : (float) $item['price'];
+			$item_total = (!empty($item['sub_total']) && (float) $item['sub_total'] > 0) ? (float) $item['sub_total'] : ($item['quantity'] * $selling_price);
+			$temp .= "<b>ID :</b>" . $item['id'] . "<b> Product Variant Id :</b> " . $item['product_variant_id'] . "<b> Name : </b>" . $item['name'] . " <b>Unit : </b>" . $item['measurement'] . " " . $item['mesurement_unit_name'] . " <b>Price : </b>" . $selling_price . " <b>QTY : </b>" . $item['quantity'] . " <b>Subtotal : </b>" . $item_total . "<br>------<br>";
 			$total_amt += $item['sub_total'];
 		}
 
@@ -698,6 +702,17 @@ if (isset($_GET['table']) && $_GET['table'] == 'unlinked_razorpay_payments') {
 			$temp['user_id'] = $r['user_id'];
 			$temp['user_name'] = !empty($r['user_name']) ? $r['user_name'] : 'Guest / Unmatched';
 			$temp['user_mobile'] = !empty($r['user_mobile']) ? $r['user_mobile'] : '-';
+			if (!empty($r['rp_notes'])) {
+				$rp_n = json_decode($r['rp_notes'], true);
+				if (!empty($rp_n) && is_array($rp_n)) {
+					if (($temp['user_mobile'] === '-' || empty($temp['user_mobile'])) && !empty($rp_n['contact'])) {
+						$temp['user_mobile'] = $rp_n['contact'];
+					}
+					if (($temp['user_name'] === 'Guest / Unmatched' || empty($temp['user_name'])) && !empty($rp_n['email'])) {
+						$temp['user_name'] = $rp_n['email'];
+					}
+				}
+			}
 			$temp['amount'] = $r['amount'];
 			$temp['status'] = '<span class="label label-warning">' . $r['status'] . '</span>';
 			$temp['message'] = $r['message'];
@@ -1169,6 +1184,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'products') {
 	$sort = 'id';
 	$order = 'ASC';
 
+	$is_seller = (isset($_SESSION['role']) && $_SESSION['role'] == 'seller');
 	$target_seller_id = !empty($seller_id) ? (int) $seller_id : 0;
 	if (isset($_SESSION['seller_id']) && !empty($_SESSION['seller_id'])) {
 		$target_seller_id = (int) $_SESSION['seller_id'];
@@ -1188,7 +1204,13 @@ if (isset($_GET['table']) && $_GET['table'] == 'products') {
 		$limit = (int) $_GET['limit'];
 
 	if (isset($_GET['sort'])) {
-		$sort = ($_GET['sort'] == 'id') ? 'id' : $_GET['sort'];
+		if ($_GET['sort'] == 'id') {
+			$sort = 'id';
+		} elseif ($_GET['sort'] == 'price') {
+			$sort = $is_seller ? 'pv.vendor_price' : 'pv.price';
+		} else {
+			$sort = $_GET['sort'];
+		}
 	}
 
 	if (isset($_GET['order']))
@@ -1196,7 +1218,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'products') {
 
 	if (isset($_GET['search']) && $_GET['search'] != '') {
 		$search = $_GET['search'];
-		$where .= " AND (p.`id` LIKE '%$search%' OR p.`name` LIKE '%$search%' OR pv.`measurement` LIKE '%$search%' OR u.`short_code` LIKE '%$search%')";
+		$where .= " AND (p.`id` LIKE '%$search%' OR p.`name` LIKE '%$search%' OR pv.`measurement` LIKE '%$search%' OR u.`short_code` LIKE '%$search%' OR pv.`vendor_price` LIKE '%$search%' OR pv.`price` LIKE '%$search%')";
 	}
 
 	if (isset($_GET['category_id']) && $_GET['category_id'] != '') {
@@ -1215,7 +1237,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'products') {
 		$total = $row['total'];
 
 	// 		$sql = "SELECT * FROM products ".$where." ORDER BY ".$sort." ".$order." LIMIT ".$offset.", ".$limit;
-	$sql = "SELECT p.id AS id, p.name, p.image, pv.is_offer as variant_is_offer, pv.offer_price as variant_offer_price, pv.offer_limit_per_user as variant_offer_limit, pv.price, pv.discounted_price, pv.measurement, pv.serve_for, pv.stock,pv.barcode_data, u.short_code ,p.is_active, p.available_time
+	$sql = "SELECT p.id AS id, p.name, p.image, pv.is_offer as variant_is_offer, pv.offer_price as variant_offer_price, pv.offer_limit_per_user as variant_offer_limit, pv.price, pv.vendor_price, pv.discounted_price, pv.measurement, pv.serve_for, pv.stock,pv.barcode_data, u.short_code ,p.is_active, p.available_time
             FROM `products` p
             $join 
             $where ORDER BY $sort $order LIMIT $offset, $limit";
@@ -1247,7 +1269,12 @@ if (isset($_GET['table']) && $_GET['table'] == 'products') {
 		}
 		$tempRow['name'] = $row['name'];
 		$tempRow['measurement'] = $row['measurement'] . " " . $row['short_code'];
-		$tempRow['price'] = $currency . " " . $row['price'];
+		if ($is_seller) {
+			$v_price = (isset($row['vendor_price']) && $row['vendor_price'] !== '') ? $row['vendor_price'] : '0';
+			$tempRow['price'] = $currency . " " . $v_price;
+		} else {
+			$tempRow['price'] = $currency . " " . $row['price'];
+		}
 		$tempRow['discounted_price'] = $currency . " " . $row['discounted_price'];
 		$tempRow['offer'] = ($row['variant_is_offer'] == 1)
 			? "<span class='label label-success'>₹" . $row['variant_offer_price'] . " (Limit: " . ($row['variant_offer_limit'] > 0 ? $row['variant_offer_limit'] : 'No limit') . ")</span>"

@@ -67,7 +67,7 @@
                          <!--   <th data-field="barcode_data" >Barcode</th>-->
                             <th data-field="name" data-sortable="true">Name</th>
                             <th data-field="image">Image</th>
-                            <th data-field="price" data-sortable="true">Price</th> 
+                            <th data-field="price" data-sortable="true"><?= (isset($_SESSION['role']) && $_SESSION['role'] == 'seller') ? 'Vendor Price' : 'Price' ?></th> 
                             <th data-field="offer" data-sortable="true">Offer</th>
                             <th data-field="measurement" data-sortable="true">Measurement (Kg, gm, Ltr)</th> 
                             <th data-field="stock" data-sortable="true" >Stock</th>

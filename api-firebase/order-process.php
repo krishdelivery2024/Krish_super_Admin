@@ -118,6 +118,10 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	log_order_debug("Incoming place_order condition met for user: " . $_POST['user_id']);
 	if (!verify_token()) {
 		log_order_debug("verify_token failed!");
+		$response['error'] = true;
+		$response['message'] = "Unauthorized or session expired. Please log in again.";
+		$response['order_id'] = 0;
+		echo json_encode($response);
 		return false;
 	}
 	// echo "test";
@@ -182,7 +186,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	$user_lock_name = 'krish_place_order_user_' . (int) $user_id;
 	$db->sql("SELECT GET_LOCK('$user_lock_name', 10) as lock_acquired");
 
-	$release_locks = function () use ($db, &$user_lock_name, &$rp_lock_name) {
+	$release_locks = function ($rejection_reason = '') use ($db, &$user_lock_name, &$rp_lock_name, &$rp_payment_id, &$rp_order_id, $user_id, $final_total) {
 		if (!empty($user_lock_name)) {
 			$db->sql("SELECT RELEASE_LOCK('$user_lock_name')");
 			$user_lock_name = '';
@@ -190,6 +194,28 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		if (!empty($rp_lock_name)) {
 			$db->sql("SELECT RELEASE_LOCK('$rp_lock_name')");
 			$rp_lock_name = '';
+		}
+		if (!empty($rejection_reason) && !empty($rp_payment_id)) {
+			init_razorpay_orders_table($db);
+			$db->sql("SELECT id FROM transactions WHERE txn_id = '$rp_payment_id' LIMIT 1");
+			$chk = $db->getResult();
+			if (empty($chk)) {
+				$txn_data = array(
+					'user_id' => (int) $user_id,
+					'order_id' => 0,
+					'type' => 'razorpay',
+					'txn_id' => $rp_payment_id,
+					'amount' => (float) $final_total,
+					'status' => 'success',
+					'message' => 'Payment captured, order rejected: ' . $rejection_reason,
+					'transaction_date' => date('Y-m-d H:i:s')
+				);
+				$db->insert('transactions', $txn_data);
+			}
+			if (!empty($rp_order_id)) {
+				$db->sql("UPDATE razorpay_orders SET payment_id = '$rp_payment_id', status = 'captured_unlinked' WHERE razorpay_order_id = '$rp_order_id' AND local_order_id = 0");
+			}
+			log_order_debug("Recorded orphan payment $rp_payment_id in transactions. Reason: $rejection_reason");
 		}
 	};
 
@@ -271,19 +297,25 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 	if (empty($delivery_method) || $delivery_method != 'storepickup') {
 		$order_zone_id = $function->get_zone_id_from_latlng($latitude, $longitude);
 		if ($order_zone_id === null) {
-			$release_locks();
 			$response['error'] = true;
 			$response['message'] = "Delivery is not available to this address. This location is outside our service zones.";
+			$response['order_id'] = 0;
+			$release_locks($response['message']);
+			$response['message'] = "Delivery is not available to this address. This location is outside our service zones.";
+			$response['order_id'] = 0;
 			log_order_debug("Order rejected in place_order, address outside service zones. Lat: " . $latitude . ", Lng: " . $longitude);
-			print_r(json_encode($response));
+			echo json_encode($response);
 			return false;
 		}
 		if (!empty($seller_id) && !$function->is_address_in_seller_zone($order_zone_id, $function->get_seller_zone($seller_id))) {
-			$release_locks();
 			$response['error'] = true;
 			$response['message'] = "This restaurant does not deliver to your address. Please select an address inside the restaurant's service zone.";
+			$response['order_id'] = 0;
+			$release_locks($response['message']);
+			$response['message'] = "This restaurant does not deliver to your address. Please select an address inside the restaurant's service zone.";
+			$response['order_id'] = 0;
 			log_order_debug("Order rejected in place_order, address zone (" . $order_zone_id . ") does not match seller zone");
-			print_r(json_encode($response));
+			echo json_encode($response);
 			return false;
 		}
 	} else {
@@ -292,6 +324,17 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 
 	$item_details = $function->get_product_by_variant_id($items);
+	if (empty($item_details)) {
+		$response['error'] = true;
+		$response['message'] = "Selected items are currently unavailable. Please update your cart.";
+		$response['order_id'] = 0;
+		$release_locks($response['message']);
+		$response['message'] = "Selected items are currently unavailable. Please update your cart.";
+		$response['order_id'] = 0;
+		log_order_debug("Order rejected, item_details empty for: " . $items);
+		echo json_encode($response);
+		return false;
+	}
 
 	// Meal-time availability and offer limit check for every ordered item
 	if (!empty($item_details)) {
@@ -300,25 +343,27 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 			$avail_time = isset($item['available_time']) ? $item['available_time'] : '';
 			$avail_info = $function->get_meal_availability_info($avail_time);
 			if (!$avail_info['available_now']) {
-				$release_locks();
 				$item_name = isset($item['name']) ? $item['name'] : 'an item';
 				$avail_label = !empty($avail_info['label']) ? $avail_info['label'] : 'not available at this time';
 				$response['error'] = true;
 				$response['message'] = ucfirst($item_name) . ' is ' . $avail_label . '. Please remove unavailable items and try again.';
+				$response['order_id'] = 0;
+				$release_locks($response['message']);
 				log_order_debug("Order rejected, item not available: " . $item_name);
-				print_r(json_encode($response));
+				echo json_encode($response);
 				return false;
 			}
 			$is_offer_item = isset($item['is_offer']) ? (int) $item['is_offer'] : 0;
 			$offer_limit_check = isset($item['offer_limit_per_user']) ? (int) $item['offer_limit_per_user'] : 0;
 			$ordered_qty = isset($quantity_arr[$k]) ? (int) $quantity_arr[$k] : 1;
 			if ($is_offer_item == 1 && $offer_limit_check > 0 && $ordered_qty > $offer_limit_check) {
-				$release_locks();
 				$item_name = isset($item['name']) ? $item['name'] : 'this offer item';
 				$response['error'] = true;
 				$response['message'] = "Offer limit reached for $item_name! Maximum $offer_limit_check allowed per order.";
+				$response['order_id'] = 0;
+				$release_locks($response['message']);
 				log_order_debug("Order rejected, offer limit exceeded for: " . $item_name);
-				print_r(json_encode($response));
+				echo json_encode($response);
 				return false;
 			}
 		}
@@ -338,11 +383,12 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 				$db->sql($sql_mcat);
 				$mcat_res = $db->getResult();
 				if (!empty($mcat_res) && isset($mcat_res[0]['status']) && $mcat_res[0]['status'] != 1) {
-					$release_locks();
 					$response['error'] = true;
 					$response['message'] = "This category is currently disabled. Orders cannot be placed for this store.";
+					$response['order_id'] = 0;
+					$release_locks($response['message']);
 					log_order_debug("Order rejected, seller main category disabled. Seller: " . $seller_id);
-					print_r(json_encode($response));
+					echo json_encode($response);
 					return false;
 				}
 			}
@@ -365,11 +411,12 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		if ($is_shop_closed) {
 			$delivery_time_check = (isset($_POST['delivery_time'])) ? $_POST['delivery_time'] : '';
 			if (strpos($delivery_time_check, 'Book for later') !== 0) {
-				$release_locks();
 				$response['error'] = true;
 				$response['message'] = "This store is currently closed. Please book this order for a later time.";
+				$response['order_id'] = 0;
+				$release_locks($response['message']);
 				log_order_debug("Order rejected, store closed for seller: " . $seller_id);
-				print_r(json_encode($response));
+				echo json_encode($response);
 				return false;
 			}
 		}
@@ -377,11 +424,12 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		if ($delivery_method == 'storepickup') {
 			$pay_method_lower = strtolower((string) $payment_method);
 			if ($pay_method_lower == 'cod' || strpos($pay_method_lower, 'cash on delivery') !== false || strpos($pay_method_lower, 'cashondelivery') !== false) {
-				$release_locks();
 				$response['error'] = true;
 				$response['message'] = "Store pickup orders cannot be paid via Cash on Delivery. Please choose an online payment option.";
+				$response['order_id'] = 0;
+				$release_locks($response['message']);
 				log_order_debug("Order rejected, COD not allowed for store pickup. Seller: " . $seller_id);
-				print_r(json_encode($response));
+				echo json_encode($response);
 				return false;
 			}
 		}
@@ -484,7 +532,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		$promo_code = $db->escapeString($function->xss_clean($_POST['promo_code']));
 		$response = $function->validate_promo_code($user_id, $promo_code, $total, $seller_id);
 		if ($response['error'] == true) {
-			$release_locks();
+			$release_locks($response['message']);
 			echo json_encode($response);
 			exit();
 		}
@@ -573,7 +621,19 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		'date_added' => date("Y-m-d H:i:s")
 	);
 	$db->insert('orders', $data);
-	$order_id = $db->getResult()[0];
+	$order_res = $db->getResult();
+	$order_id = !empty($order_res) ? $order_res[0] : 0;
+	if (empty($order_id) || !is_numeric($order_id) || (int)$order_id <= 0) {
+		$release_locks("Order database insertion failed");
+		$err_msg = !empty($order_res[0]) && is_string($order_res[0]) ? $order_res[0] : "Order creation failed";
+		log_order_debug("Order insertion failed: " . $err_msg);
+		$response['error'] = true;
+		$response['message'] = "Could not place order. Please try again!";
+		$response['order_id'] = 0;
+		echo json_encode($response);
+		return false;
+	}
+	$order_id = (int)$order_id;
 	log_order_debug("Order inserted successfully. Order ID: " . $order_id);
 	if (!empty($rp_order_id)) {
 		init_razorpay_orders_table($db);
@@ -668,11 +728,15 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 			$db->sql($sql);
 
 			$variant_qty = $db->getResult();
-			if ($variant_qty[0]['min_stock_notified'] == 0) {
+			if (!empty($variant_qty) && isset($variant_qty[0]) && $variant_qty[0]['min_stock_notified'] == 0) {
 				if ($variant_qty[0]['stock'] <= $variant_qty[0]['min_stock']) {
 					$subject = "Min Stock Reached!!!";
 					$message = "Product Name:" . $variant_qty[0]['name'] . " Has Reached min Stock. Please take note of it...";
-					send_email($support_email, $subject, $message);
+					try {
+						send_email($support_email, $subject, $message);
+					} catch (\Throwable $e) {
+						error_log("Error in min stock send_email: " . $e->getMessage());
+					}
 					$sql = "update products set min_stock_notified=1 where id=" . $variant_qty[0]['product_id'];
 					$db->sql($sql);
 				}
@@ -703,11 +767,15 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 			$db->sql($sql);
 			$res_stck = $db->getResult();
 			$variant_qty = $res_stck;
-			if ($variant_qty[0]['min_stock_notified'] == 0) {
+			if (!empty($variant_qty) && isset($variant_qty[0]) && $variant_qty[0]['min_stock_notified'] == 0) {
 				if ($variant_qty[0]['stock'] <= $variant_qty[0]['min_stock']) {
 					$subject = "Min Stock Reached!!!";
 					$message = "Product Name:" . $variant_qty[0]['name'] . " Has Reached min Stock. Please take note of it...";
-					send_email($support_email, $subject, $message);
+					try {
+						send_email($support_email, $subject, $message);
+					} catch (\Throwable $e) {
+						error_log("Error in min stock send_email: " . $e->getMessage());
+					}
 					$sql = "update products set min_stock_notified=1 where id=" . $variant_qty[0]['product_id'];
 					$db->sql($sql);
 				}
@@ -782,11 +850,17 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 } elseif (isset($_POST['place_order']) && isset($_POST['user_id']) && empty(json_decode($function->xss_clean($_POST['product_variant_id'])))) {
 	log_order_debug("Incoming place_order condition met but product_variant_id is empty/invalid for user: " . $_POST['user_id']);
-	$response['error'] = "true";
+	$response['error'] = true;
 	$response['message'] = "Order without items in cart can not be placed!";
 	$response['order_id'] = 0;
 	$_SESSION['checkout']['order_id'] = 0;
-	print_r(json_encode($response));
+	echo json_encode($response);
+} elseif (isset($_POST['place_order'])) {
+	log_order_debug("Incoming place_order condition failed required parameters.");
+	$response['error'] = true;
+	$response['message'] = "Unable to process order. Required parameters missing.";
+	$response['order_id'] = 0;
+	echo json_encode($response);
 }
 
 if (isset($_POST['product_rating']) && isset($_POST['user_id']) && isset($_POST['order_id']) && isset($_POST['product_id'])) {
@@ -2352,15 +2426,17 @@ if (isset($_POST['add_transaction']) && $_POST['add_transaction'] == true) {
 	$res = $db->getResult();
 
 	#Update Payment Status
-	$pdata = array(
-		'payment_status' => 1
-	);
-	$db->update('orders', $pdata, 'id=' . $order_id);
+	if (!empty($order_id) && (int)$order_id > 0) {
+		$pdata = array(
+			'payment_status' => 1
+		);
+		$db->update('orders', $pdata, 'id=' . (int)$order_id);
 
-	$function->send_order_confirmation($order_id);
-	$subject = "New order placed for $app_name";
-	$message = "New order ID : #" . $order_id . " received please take note of it and proceed further";
-	$function->send_new_order_notification("New Order Received", $message, 'order');
+		$function->send_order_confirmation($order_id);
+		$subject = "New order placed for $app_name";
+		$message = "New order ID : #" . $order_id . " received please take note of it and proceed further";
+		$function->send_new_order_notification("New Order Received", $message, 'order');
+	}
 
 	$response['error'] = false;
 	$response['transaction_id'] = $res[0];
@@ -2387,7 +2463,7 @@ if (isset($_POST['update_payment'])) {
 	$db->sql("SELECT id FROM transactions WHERE txn_id = '$txn_id' LIMIT 1");
 	$chk_txn = $db->getResult();
 	if (!empty($chk_txn)) {
-		if (!empty($order_id)) {
+		if (!empty($order_id) && (int)$order_id > 0) {
 			$db->sql("UPDATE orders SET payment_status = 1 WHERE id = '$order_id'");
 			$db->sql("UPDATE transactions SET order_id = '$order_id' WHERE id = '" . $chk_txn[0]['id'] . "' AND (order_id = '0' OR order_id = '')");
 		}
@@ -2409,8 +2485,10 @@ if (isset($_POST['update_payment'])) {
 	);
 	$db->insert('transactions', $data);  // Table name, column names and respective values
 	$res = $db->getResult();
-	$sql = "UPDATE orders SET payment_method='" . $type . "' WHERE id =" . $order_id;
-	$db->sql($sql);
+	if (!empty($order_id) && (int)$order_id > 0) {
+		$sql = "UPDATE orders SET payment_method='" . $type . "' WHERE id =" . (int)$order_id;
+		$db->sql($sql);
+	}
 	$response['error'] = false;
 	$response['transaction_id'] = $res[0];
 	$response['message'] = "Transaction added successfully!";
