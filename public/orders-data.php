@@ -78,7 +78,7 @@ if (!empty(array_filter(array_column($items, 14)))) {
 } else {
     $igst_show = false;
 }
-if ($res[0]['payment_method'] == 'cod' || $res[0]['payment_method'] == 'wallet' || $res[0]['payment_method'] == 'LoyaltyPoints' || $res[0]['payment_status'] == 1) {
+if (in_array(strtolower(trim((string) $res[0]['payment_method'])), array('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin')) || $res[0]['payment_status'] == 1) {
     $payment_status = 1;
 }
 
@@ -394,7 +394,7 @@ if ($res[0]['payment_method'] == 'cod' || $res[0]['payment_method'] == 'wallet' 
                         </tr>
                         <?php
                         $pm_check = strtolower(trim((string) $res[0]['payment_method']));
-                        $is_online_pm = (!in_array($pm_check, array('cod', 'cash on delivery', 'wallet')) && !empty($res[0]['payment_method']));
+                        $is_online_pm = (!in_array($pm_check, array('cod', 'cash on delivery', 'wallet', 'paid to admin')) && !empty($res[0]['payment_method']));
                         if ($is_online_pm) {
                             $db->sql("SELECT txn_id, payu_txn_id FROM transactions WHERE order_id = '$ID' AND (txn_id LIKE 'pay_%' OR payu_txn_id LIKE 'pay_%' OR (status = 'success' AND (txn_id != '' OR payu_txn_id != ''))) ORDER BY id DESC LIMIT 1");
                             $t_res = $db->getResult();

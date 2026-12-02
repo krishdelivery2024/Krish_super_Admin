@@ -100,14 +100,14 @@ if (empty($_SESSION['csrf_token'])) {
 		SELECT
 			SUM(
 				CASE 
-					WHEN (o.payment_method = 'cod' OR o.payment_method = 'wallet' OR o.payment_method = 'LoyaltyPoints' OR o.payment_status = 1)
+					WHEN (LOWER(o.payment_method) IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') OR o.payment_status = 1)
 					THEN 1 
 					ELSE 0 
 				END
 			) AS active_orders_count,
 			SUM(
 				CASE 
-					WHEN (o.payment_method != 'cod' AND o.payment_method != 'wallet' AND o.payment_method != 'LoyaltyPoints' AND o.payment_status = 0)
+					WHEN (LOWER(o.payment_method) NOT IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') AND o.payment_status = 0)
 					THEN 1 
 					ELSE 0 
 				END

@@ -100,7 +100,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 		$user_id = (int) $_GET['user_id'];
 		$where = " where o.`user_id`='" . $user_id . "'";
 	} else {
-		$where = " where (o.payment_method='cod' OR o.payment_method='wallet' OR o.payment_method='LoyaltyPoints' OR o.payment_status=1)";
+		$where = " where (LOWER(o.payment_method) IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') OR o.payment_status=1)";
 	}
 	if (!empty($_GET['start_date']) && !empty($_GET['end_date'])) {
 		$where .= " AND DATE(o.date_added)>=DATE('" . $db->escapeString($_GET['start_date']) . "') AND DATE(o.date_added)<=DATE('" . $db->escapeString($_GET['end_date']) . "')";
@@ -345,7 +345,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 		$tempRow['promo_code'] = !empty($row['promo_code']) ? $row['promo_code'] : '-';
 		$tempRow['deliver_by'] = !empty($row['delivery_boy_name']) ? $row['delivery_boy_name'] : (!empty($row['items'][0]['deliver_by']) ? $row['items'][0]['deliver_by'] : (!empty($row['delivery_boy_id']) ? $row['delivery_boy_id'] : '-'));
 		$raw_pm = strtolower(trim((string) $row['payment_method']));
-		$is_online_pm = (!empty($raw_pm) && !in_array($raw_pm, array('cod', 'cash on delivery', 'wallet')));
+		$is_online_pm = (!empty($raw_pm) && !in_array($raw_pm, array('cod', 'cash on delivery', 'wallet', 'paid to admin')));
 		$pay_id = isset($order_payment_ids[(int) $row['id']]) ? $order_payment_ids[(int) $row['id']] : '';
 
 		$pm_text = strtoupper($row['payment_method']);
@@ -535,7 +535,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'incomplte_orders') {
 	$limit = 10;
 	$sort = 'o.id';
 	$order = 'DESC';
-	$where = " where o.payment_method!='cod' AND o.payment_method!='wallet' AND o.payment_method!='LoyaltyPoints'  AND o.payment_status=0";
+	$where = " where LOWER(o.payment_method) NOT IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') AND o.payment_status=0";
 
 	if (!empty($_GET['start_date']) && !empty($_GET['end_date'])) {
 		$where .= " AND DATE(date_added)>=DATE('" . $_GET['start_date'] . "') AND DATE(date_added)<=DATE('" . $_GET['end_date'] . "')";
@@ -3823,7 +3823,15 @@ if (isset($_GET['table']) && $_GET['table'] == 'delivery_boy_report') {
 	// ================= Build extra filters once, appended to whichever WHERE branch runs =================
 	$extra_filters = "";
 	if (!empty($payment_method_filter)) {
-		$extra_filters .= " AND o.payment_method = '" . $payment_method_filter . "' ";
+		if ($payment_method_filter === 'Cash on Delivery') {
+			$extra_filters .= " AND LOWER(o.payment_method) IN ('cod', 'cash on delivery') ";
+		} elseif ($payment_method_filter === 'Paid to Admin') {
+			$extra_filters .= " AND LOWER(o.payment_method) = 'paid to admin' ";
+		} elseif ($payment_method_filter === 'Online Payment') {
+			$extra_filters .= " AND LOWER(o.payment_method) NOT IN ('cod', 'cash on delivery', 'paid to admin') ";
+		} else {
+			$extra_filters .= " AND o.payment_method = '" . $db->escapeString($payment_method_filter) . "' ";
+		}
 	}
 	if ($delivery_boy_filter_id > 0) {
 		$extra_filters .= " AND o.delivery_boy_id = '" . $delivery_boy_filter_id . "' ";
@@ -4181,7 +4189,15 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
 	// ================= Build extra filters once, appended to whichever WHERE branch runs =================
 	$extra_filters = "";
 	if (!empty($payment_method_filter)) {
-		$extra_filters .= " AND o.payment_method = '" . $payment_method_filter . "' ";
+		if ($payment_method_filter === 'Cash on Delivery') {
+			$extra_filters .= " AND LOWER(o.payment_method) IN ('cod', 'cash on delivery') ";
+		} elseif ($payment_method_filter === 'Paid to Admin') {
+			$extra_filters .= " AND LOWER(o.payment_method) = 'paid to admin' ";
+		} elseif ($payment_method_filter === 'Online Payment') {
+			$extra_filters .= " AND LOWER(o.payment_method) NOT IN ('cod', 'cash on delivery', 'paid to admin') ";
+		} else {
+			$extra_filters .= " AND o.payment_method = '" . $db->escapeString($payment_method_filter) . "' ";
+		}
 	}
 	if (!$is_seller && $seller_filter_id > 0) {
 		$extra_filters .= " AND o.seller_id = '" . $seller_filter_id . "' ";
@@ -4318,7 +4334,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
         ";
 
 	// ================= DATE & EXTRA FILTERS =================
-	$where = " WHERE (o.payment_method='cod' OR o.payment_method='wallet' OR o.payment_method='LoyaltyPoints' OR o.payment_status=1) ";
+	$where = " WHERE (LOWER(o.payment_method) IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') OR o.payment_status=1) ";
 
 	$start_date = !empty($_GET['start_date']) ? trim($_GET['start_date']) : '';
 	$end_date = !empty($_GET['end_date']) ? trim($_GET['end_date']) : '';
