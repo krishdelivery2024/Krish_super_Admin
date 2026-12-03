@@ -46,8 +46,8 @@ if($access_key != $accesskey){
 	return false;
 }
 
-$user_id 		= (isset($_POST['user_id']))?$db->escapeString($fn->xss_clean($_POST['user_id'])):"0";
-$item_type_id 	= (isset($_POST['item_type_id']))?$db->escapeString($fn->xss_clean($_POST['item_type_id'])):"0";
+$user_id 		= (isset($_POST['user_id']) && $_POST['user_id'] !== '') ? (int)$_POST['user_id'] : 0;
+$item_type_id 	= (isset($_POST['item_type_id']) && $_POST['item_type_id'] !== '') ? (int)$_POST['item_type_id'] : 0;
 $item_type_name = (isset($_POST['item_type_name']))?$db->escapeString($fn->xss_clean($_POST['item_type_name'])):"";
 $parcel_image 	= (isset($_POST['parcel_image']))?$db->escapeString($fn->xss_clean($_POST['parcel_image'])):"";
 $weight_kg 		= (isset($_POST['weight_kg']))?$db->escapeString($fn->xss_clean($_POST['weight_kg'])):"";
@@ -73,7 +73,7 @@ $recipient_phone = (isset($_POST['recipient_phone']))?$db->escapeString($fn->xss
 $service_type 			= (isset($_POST['service_type']) && in_array($_POST['service_type'], array('shipping', 'passenger'))) ? $_POST['service_type'] : 'parcel';
 $passenger_vehicle 		= (isset($_POST['passenger_vehicle'])) ? $db->escapeString($fn->xss_clean($_POST['passenger_vehicle'])) : null;
 $passenger_count 		= (isset($_POST['passenger_count'])) ? max(1, (int)$_POST['passenger_count']) : 1;
-$shipping_vehicle_id 	= (isset($_POST['shipping_vehicle_id']) && !empty($_POST['shipping_vehicle_id'])) ? (int)$_POST['shipping_vehicle_id'] : null;
+$shipping_vehicle_id 	= (isset($_POST['shipping_vehicle_id']) && !empty($_POST['shipping_vehicle_id'])) ? (int)$_POST['shipping_vehicle_id'] : 0;
 $shipping_vehicle_name 	= (isset($_POST['shipping_vehicle_name'])) ? $db->escapeString($fn->xss_clean($_POST['shipping_vehicle_name'])) : null;
 $goods_type 			= (isset($_POST['goods_type'])) ? $db->escapeString($fn->xss_clean($_POST['goods_type'])) : null;
 $helper_count 			= (isset($_POST['helper_count'])) ? max(0, (int)$_POST['helper_count']) : 0;

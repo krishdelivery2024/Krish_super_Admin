@@ -836,7 +836,7 @@ if ($action == 'place_admin_service_order') {
     $item_type_name = isset($_POST['item_type_name']) ? trim($_POST['item_type_name']) : '';
     $weight_kg = isset($_POST['weight_kg']) ? trim($_POST['weight_kg']) : (isset($_POST['weight']) ? trim($_POST['weight']) : '1');
 
-    $shipping_vehicle_id = isset($_POST['shipping_vehicle_id']) ? (int)$_POST['shipping_vehicle_id'] : null;
+    $shipping_vehicle_id = (isset($_POST['shipping_vehicle_id']) && $_POST['shipping_vehicle_id'] !== '') ? (int)$_POST['shipping_vehicle_id'] : 0;
     $shipping_vehicle_name = isset($_POST['shipping_vehicle_name']) ? trim($_POST['shipping_vehicle_name']) : null;
     if ($shipping_vehicle_id > 0 && empty($shipping_vehicle_name)) {
         $db->sql("SELECT name FROM shipping_vehicles WHERE id = $shipping_vehicle_id LIMIT 1");

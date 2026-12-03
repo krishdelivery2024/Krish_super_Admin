@@ -2506,10 +2506,11 @@ if (isset($_POST['update_order_status']) && isset($_POST['order_id'])) {
 		print_r(json_encode($response));
 		return false;
 	}
-	$sql = "select user_id,payment_method,wallet_balance,total,delivery_charge,tax_amount,status from orders where id=" . $id;
+	$sql = "select user_id,seller_id,payment_method,wallet_balance,total,delivery_charge,tax_amount,status from orders where id=" . $id;
 	$db->sql($sql);
 	$res = $db->getResult();
 	$order_user_id = $res[0]['user_id'];
+	$order_seller_id = !empty($res[0]['seller_id']) ? $res[0]['seller_id'] : 0;
 	$sql = "SELECT sub_total FROM order_items WHERE order_id=" . $id;
 	$db->sql($sql);
 	$res_query = $db->getResult();
@@ -2747,6 +2748,15 @@ if (isset($_POST['update_order_status']) && isset($_POST['order_id'])) {
 			$message .= "Thank you for using our services!You will receive future updates on your order via Email!";
 			$fn->send_order_update_notification($user_id, "Your order has been " . ucwords($postStatus), $message, 'order');
 			// send_email($to,$subject,$message);
+
+			if (!empty($order_seller_id)) {
+				try {
+					$seller_message = "Your order ID : #" . $id . " has been " . ucwords($postStatus) . ".";
+					$fn->send_notification_to_seller($order_seller_id, "Order " . ucwords($postStatus), $seller_message, 'order', $id);
+				} catch (Exception $e) {
+				} catch (Error $e) {
+				}
+			}
 
 			$message = "Hello, Dear " . ucwords($res_user[0]['name']) . ", Here is the new update on your order for the order ID : #" . $id . ". Your order has been " . ucwords($postStatus) . ". Please take a note of it.";
 			$message .= "Thank you for using our services! Contact us for more information";
