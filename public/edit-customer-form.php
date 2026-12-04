@@ -221,6 +221,9 @@
                     ?></span>
                     <span><i class="fa fa-map-marker"></i> <?php echo htmlspecialchars($user_city ? ($user_city . ($user_area ? ', ' . $user_area : '')) : '-'); ?></span>
                     <span><i class="fa fa-calendar"></i> Registered: <?php echo !empty($res[0]['created_at']) ? date('d-M-Y', strtotime($res[0]['created_at'])) : '-'; ?></span>
+                    <span><i class="fa fa-android"></i> App: <?php echo !empty($res[0]['app_version']) ? '<span class="label label-primary" style="font-size:11px;">' . htmlspecialchars($res[0]['app_version']) . '</span>' : '-'; ?></span>
+                    <span><i class="fa fa-mobile"></i> Device: <?php echo !empty($res[0]['device_model']) ? '<span class="label label-info" style="font-size:11px;">' . htmlspecialchars($res[0]['device_model']) . '</span>' : '-'; ?></span>
+                    <span><i class="fa fa-cog"></i> OS: <?php echo !empty($res[0]['os_version']) ? '<span class="label label-default" style="font-size:11px;">' . htmlspecialchars($res[0]['os_version']) . '</span>' : '-'; ?></span>
                 </div>
             </div>
             <div>

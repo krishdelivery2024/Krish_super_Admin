@@ -415,7 +415,26 @@ if(isset($_POST['system_configurations'])){
         }
     }
 
-    $settings_value = json_encode($fn->xss_clean_array($_POST));
+    $clean_post = $fn->xss_clean_array($_POST);
+    $landing_preserve_keys = array(
+        'facebook_url',
+        'facebook_status',
+        'instagram_url',
+        'instagram_status',
+        'youtube_url',
+        'youtube_status',
+        'show_whatsapp_floating_btn',
+        'whatsapp_floating_msg',
+        'landing_services',
+        'show_seller_login_btn',
+    );
+    foreach ($landing_preserve_keys as $lp_key) {
+        if (!isset($clean_post[$lp_key]) && isset($prev_cfg[$lp_key])) {
+            $clean_post[$lp_key] = $prev_cfg[$lp_key];
+        }
+    }
+
+    $settings_value = $db->escapeString(json_encode($clean_post));
     $sql = "UPDATE settings SET value='". $settings_value ."' WHERE variable='system_timezone'";
     $db->sql($sql);
     $res = $db->getResult();

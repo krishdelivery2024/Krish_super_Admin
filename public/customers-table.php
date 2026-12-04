@@ -86,6 +86,8 @@
                             <th data-field="mobile" data-sortable="true">M.No</th>
                             <th data-field="fcm_id" data-sortable="true">FCM ID</th>
                             <th data-field="app_version" data-sortable="true">App Version</th>
+                            <th data-field="device_model" data-sortable="true">Device Model</th>
+                            <th data-field="os_version" data-sortable="true">OS Version</th>
                             <th data-field="balance" data-sortable="true">Balance</th>
                             <th data-field="orders_count" data-sortable="true">Orders</th>
                             <th data-field="referral_code" data-sortable="true">Referral code</th>

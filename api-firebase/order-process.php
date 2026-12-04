@@ -128,9 +128,8 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 	log_order_debug("Start processing place_order request for user: " . $_POST['user_id']);
 
-	if (!empty($_POST['app_version']) && !empty($user_id)) {
-		$app_ver_post = $db->escapeString($function->xss_clean($_POST['app_version']));
-		$db->sql("UPDATE `users` SET `app_version` = '$app_ver_post' WHERE `id` = '$user_id'");
+	if (!empty($user_id)) {
+		$function->update_user_device_info($user_id, $db);
 	}
 
 	// If webhook or previous request already placed this order, return existing order_id to prevent duplicates

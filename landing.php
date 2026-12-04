@@ -57,6 +57,9 @@
     $show_whatsapp_float = $setting_value('show_whatsapp_floating_btn', '1') === '1';
     $whatsapp_float_msg  = $setting_value('whatsapp_floating_msg', 'Hello Krish Delivery, I have an inquiry!');
 
+    // Seller Login Button Visibility
+    $show_seller_login   = $setting_value('show_seller_login_btn', '1') === '1';
+
     // Apps download links
     $apps = array(
         array(
@@ -158,6 +161,11 @@
         .nav-links { display: flex; align-items: center; gap: 24px; }
         .nav-links a { font-weight: 600; font-size: 15px; color: #3a3f52; transition: color .15s ease; }
         .nav-links a:hover { color: var(--primary); }
+        .nav-links a.btn-seller {
+            background: var(--primary); color: #fff; padding: 10px 20px;
+            box-shadow: 0 6px 16px rgba(63,81,181,0.22);
+        }
+        .nav-links a.btn-seller:hover { background: var(--primary-dark); color: #fff; }
         .nav-toggle { display: none; background: none; border: 0; font-size: 22px; color: var(--ink); cursor: pointer; }
 
         .hero {
@@ -424,6 +432,9 @@
                 <a href="#services">Services</a>
                 <a href="#apps">Apps</a>
                 <a href="#contact">Contact</a>
+                <?php if ($show_seller_login) { ?>
+                <a class="btn btn-seller" href="seller-login.php"><i class="fas fa-store"></i> Seller Login</a>
+                <?php } ?>
                 <a class="btn btn-white" href="#apps" style="padding:10px 20px;">Download App</a>
             </nav>
         </div>
@@ -437,6 +448,9 @@
                 <div class="hero-cta">
                     <a class="btn btn-white" href="#apps"><i class="fas fa-download"></i> Get the App</a>
                     <a class="btn btn-outline" href="#services"><i class="fas fa-layer-group"></i> Our Services</a>
+                    <?php if ($show_seller_login) { ?>
+                    <a class="btn btn-outline" href="seller-login.php"><i class="fas fa-store"></i> Seller Login</a>
+                    <?php } ?>
                 </div>
                 <div class="hero-badges">
                     <div class="stat"><b>Fast</b><span>Doorstep delivery</span></div>
@@ -598,6 +612,9 @@
                         <li><a href="#services">Services</a></li>
                         <li><a href="#apps">Download Apps</a></li>
                         <li><a href="#contact">Contact</a></li>
+                        <?php if ($show_seller_login) { ?>
+                        <li><a href="seller-login.php">Seller Login</a></li>
+                        <?php } ?>
                     </ul>
                 </div>
                 <div>

@@ -1483,6 +1483,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'products_unlisted') {
 // data of 'USERS' table goes here
 if (isset($_GET['table']) && $_GET['table'] == 'users') {
 
+	$fn->ensure_users_device_columns($db);
+
 	$offset = 0;
 	$limit = 10;
 	$sort = 'id';
@@ -1493,7 +1495,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'users') {
 	if (isset($_GET['limit']))
 		$limit = (int) $_GET['limit'];
 
-	$allowed_sorts = ['id', 'name', 'email', 'mobile', 'balance', 'orders_count', 'referral_code', 'friends_code', 'fcm_id', 'app_version', 'street', 'area', 'city', 'status', 'created_at'];
+	$allowed_sorts = ['id', 'name', 'email', 'mobile', 'balance', 'orders_count', 'referral_code', 'friends_code', 'fcm_id', 'app_version', 'device_model', 'os_version', 'street', 'area', 'city', 'status', 'created_at'];
 	if (isset($_GET['sort']) && in_array($_GET['sort'], $allowed_sorts)) {
 		$sort = $_GET['sort'];
 	}
@@ -1506,7 +1508,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'users') {
 	$conditions = [];
 	if (isset($_GET['search']) && trim($_GET['search']) != '') {
 		$search = $db->escapeString(trim($_GET['search']));
-		$conditions[] = "(u.`id` like '%" . $search . "%' OR u.`name` like '%" . $search . "%' OR u.`email` like '%" . $search . "%' OR u.`mobile` like '%" . $search . "%' OR u.`fcm_id` like '%" . $search . "%' OR u.`app_version` like '%" . $search . "%' OR u.`city` like '%" . $search . "%' OR u.`area` like '%" . $search . "%' OR u.`street` like '%" . $search . "%' OR u.`status` like '%" . $search . "%' OR u.`created_at` like '%" . $search . "%')";
+		$conditions[] = "(u.`id` like '%" . $search . "%' OR u.`name` like '%" . $search . "%' OR u.`email` like '%" . $search . "%' OR u.`mobile` like '%" . $search . "%' OR u.`fcm_id` like '%" . $search . "%' OR u.`app_version` like '%" . $search . "%' OR u.`device_model` like '%" . $search . "%' OR u.`os_version` like '%" . $search . "%' OR u.`city` like '%" . $search . "%' OR u.`area` like '%" . $search . "%' OR u.`street` like '%" . $search . "%' OR u.`status` like '%" . $search . "%' OR u.`created_at` like '%" . $search . "%')";
 	}
 	if (isset($_GET['filter_order_status']) && $_GET['filter_order_status'] != '') {
 		$filter_order = $db->escapeString($_GET['filter_order_status']);
@@ -1570,6 +1572,18 @@ if (isset($_GET['table']) && $_GET['table'] == 'users') {
 			$tempRow['app_version'] = '<span class="label label-primary" style="font-size:11px;" title="User App Version"><i class="fa fa-android"></i> ' . htmlspecialchars($app_ver, ENT_QUOTES) . '</span>';
 		} else {
 			$tempRow['app_version'] = '<span class="text-muted" style="font-size:11px;">Not Recorded</span>';
+		}
+		$device_model = trim($row['device_model'] ?? '');
+		if (!empty($device_model)) {
+			$tempRow['device_model'] = '<span class="label label-info" style="font-size:11px;" title="User Device Model"><i class="fa fa-mobile"></i> ' . htmlspecialchars($device_model, ENT_QUOTES) . '</span>';
+		} else {
+			$tempRow['device_model'] = '<span class="text-muted" style="font-size:11px;">Not Recorded</span>';
+		}
+		$os_version = trim($row['os_version'] ?? '');
+		if (!empty($os_version)) {
+			$tempRow['os_version'] = '<span class="label label-default" style="font-size:11px;" title="User OS Version"><i class="fa fa-cog"></i> ' . htmlspecialchars($os_version, ENT_QUOTES) . '</span>';
+		} else {
+			$tempRow['os_version'] = '<span class="text-muted" style="font-size:11px;">Not Recorded</span>';
 		}
 		$tempRow['balance'] = $row['balance'];
 		$tempRow['orders_count'] = '<a href="edit-customer.php?id=' . $row['id'] . '#customer-orders" class="badge btn-view-orders" data-id="' . $row['id'] . '" data-name="' . $safe_name . '" style="background:#3F51B5; color:#fff; font-size:12px; padding:4px 8px; text-decoration:none; cursor:pointer;" title="View Customer Orders">' . $orders_count . '</a>';

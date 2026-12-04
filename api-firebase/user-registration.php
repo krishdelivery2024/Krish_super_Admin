@@ -229,6 +229,9 @@ if ((isset($_POST['type'])) && ($_POST['type'] == 'register')) {
 	);
 	$db->insert('users', $data);
 	$res = $db->getResult();
+	if (!empty($res[0])) {
+		$fn->update_user_device_info($res[0], $db);
+	}
 
 	$data1 = array(
 		'name' => $name,
@@ -341,6 +344,7 @@ if (isset($_POST['type']) && $_POST['type'] != '' && $_POST['type'] == 'edit-pro
 		}
 		$db->update('users', $update_data, 'id=' . $id);
 		$db->getResult();
+		$fn->update_user_device_info($id, $db);
 
 		$sql = "select `id` from `user_address` where `user_id`='" . $id . "'";
 		$db->sql($sql);
@@ -514,9 +518,12 @@ if (isset($_POST['type']) && $_POST['type'] != '' && $_POST['type'] == 'register
 	$db->sql($sql);
 	$result = $db->getResult();
 	if ($db->numRows($result) > 0) {
-		// Update the Device ID and App Version
-		$app_ver = (isset($_POST['app_version']) && !empty($_POST['app_version'])) ? $db->escapeString($fn->xss_clean($_POST['app_version'])) : '';
-		$sql = 'UPDATE `users` SET `fcm_id`="' . $token . '"' . (!empty($app_ver) ? ', `app_version`="' . $app_ver . '"' : '') . ' WHERE `id`="' . $user_id . '"';
+		// Update the Device ID, App Version, Device Model and OS Version
+		$device_clauses = $fn->collect_device_info_set_clauses($db);
+		if (!empty($device_clauses)) {
+			$fn->ensure_users_device_columns($db);
+		}
+		$sql = 'UPDATE `users` SET `fcm_id`="' . $token . '"' . (!empty($device_clauses) ? ', ' . implode(', ', $device_clauses) : '') . ' WHERE `id`="' . $user_id . '"';
 		if ($db->sql($sql)) {
 			$response["error"] = false;
 			$response["message"] = "Device updated successfully";

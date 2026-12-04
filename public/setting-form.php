@@ -363,6 +363,12 @@
                             <label for="">Delivery Boy App - App Store URL (iOS)</label>
                             <input type="url" class="form-control" name="delivery_app_store_url" value="<?=(isset($data['delivery_app_store_url']))?$data['delivery_app_store_url']:'';?>" placeholder="https://apps.apple.com/app/id/..."/>
                         </div>
+                        <div class="form-group col-md-12">
+                            <label for="seller-login-btn-switch">Show Seller Login Button on Landing Page:</label><br>
+                            <input type="checkbox" id="seller-login-btn-switch" class="js-switch" <?=(!isset($data['show_seller_login_btn']) || $data['show_seller_login_btn'] == '1') ? 'checked' : '';?>>
+                            <input type="hidden" id="show_seller_login_btn" name="show_seller_login_btn" value="<?=(isset($data['show_seller_login_btn'])) ? htmlspecialchars($data['show_seller_login_btn']) : '1';?>">
+                            <small class="text-muted" style="margin-left:8px;">Displays Seller Login button (<code>seller-login.php</code>) on the public landing page.</small>
+                        </div>
                         <div class="clearfix"></div>
 
                         <h4>Mail Settings</h4><hr>

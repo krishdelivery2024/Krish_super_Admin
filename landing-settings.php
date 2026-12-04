@@ -41,6 +41,9 @@ if(isset($_POST['btn_update_landing'])){
     $settings['show_whatsapp_floating_btn'] = (isset($_POST['show_whatsapp_floating_btn']) && $_POST['show_whatsapp_floating_btn'] == '1') ? '1' : '0';
     $settings['whatsapp_floating_msg']      = isset($_POST['whatsapp_floating_msg']) ? $fn->xss_clean($_POST['whatsapp_floating_msg']) : '';
 
+    // Seller Login Button Visibility
+    $settings['show_seller_login_btn'] = (isset($_POST['show_seller_login_btn']) && $_POST['show_seller_login_btn'] == '1') ? '1' : '0';
+
     // App Download Links
     $settings['customer_play_store_url'] = isset($_POST['customer_play_store_url']) ? $fn->xss_clean($_POST['customer_play_store_url']) : '';
     $settings['customer_app_store_url']  = isset($_POST['customer_app_store_url']) ? $fn->xss_clean($_POST['customer_app_store_url']) : '';
@@ -252,6 +255,7 @@ if(empty($current_services)){
             <a href="#contact-section"><i class="fa fa-phone"></i> Contacts</a>
             <a href="#social-section"><i class="fa fa-share-alt"></i> Social Media</a>
             <a href="#whatsapp-section"><i class="fa fa-whatsapp"></i> WhatsApp Button</a>
+            <a href="#seller-login-section"><i class="fa fa-sign-in"></i> Seller Login Button</a>
             <a href="#apps-section"><i class="fa fa-mobile"></i> App Download Links</a>
             <a href="#landing-services-section" style="background:#eef2ff; border-color:#6366f1; color:#4338ca;"><i class="fa fa-th-large"></i> Landing Page Services</a>
         </div>
@@ -376,6 +380,24 @@ if(empty($current_services)){
                         <label for="whatsapp_floating_msg">Default Greeting Message:</label>
                         <input type="text" class="form-control" name="whatsapp_floating_msg" id="whatsapp_floating_msg" value="<?=isset($data['whatsapp_floating_msg']) ? htmlspecialchars($data['whatsapp_floating_msg']) : 'Hello Krish Delivery, I have an inquiry!';?>" placeholder="Hello Krish Delivery, I have an inquiry!"/>
                         <small class="text-muted">Pre-filled text when visitor clicks the WhatsApp floating button.</small>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4b. Seller Login Button (Landing Page) -->
+            <div class="section-card" id="seller-login-section">
+                <h4><i class="fa fa-sign-in"></i> Seller Login Button (Landing Page)</h4>
+                <p class="text-muted"><small>Show or hide the Seller Login button on the public landing page header, hero section, and footer (links to <code>seller-login.php</code>).</small></p>
+
+                <div class="row">
+                    <div class="col-md-6 form-group">
+                        <label>Show Seller Login Button:</label><br>
+                        <label class="custom-toggle-switch">
+                            <input type="checkbox" onchange="document.getElementById('show_seller_login_btn').value = this.checked ? '1' : '0';" <?=(!isset($data['show_seller_login_btn']) || $data['show_seller_login_btn'] == '1') ? 'checked' : '';?>>
+                            <span class="custom-toggle-slider"></span>
+                        </label>
+                        <input type="hidden" id="show_seller_login_btn" name="show_seller_login_btn" value="<?=(isset($data['show_seller_login_btn'])) ? htmlspecialchars($data['show_seller_login_btn']) : '1';?>">
+                        <span class="text-muted" style="margin-left:8px; font-size:13px;">Visible on Landing Page</span>
                     </div>
                 </div>
             </div>

@@ -3322,6 +3322,18 @@ $is_restricted_seller_footer = ($is_seller_footer && !$is_admin_mode_footer);
             };
         }
 
+        var changeCheckboxSellerLogin = document.querySelector('#seller-login-btn-switch');
+        if (changeCheckboxSellerLogin) {
+            var initSellerLogin = new Switchery(changeCheckboxSellerLogin);
+            changeCheckboxSellerLogin.onchange = function () {
+                if ($(this).is(':checked')) {
+                    $('#show_seller_login_btn').val(1);
+                } else {
+                    $('#show_seller_login_btn').val(0);
+                }
+            };
+        }
+
         var changeCheckbox = document.querySelector('#refer-earn-system-button');
         var init = new Switchery(changeCheckbox);
         changeCheckbox.onchange = function () {

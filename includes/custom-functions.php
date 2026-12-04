@@ -3928,5 +3928,72 @@ public function get_permissions($id){
         return true;
     }
 
+    /**
+     * Ensure users table has app_version, device_model, and os_version columns.
+     */
+    public function ensure_users_device_columns($db = null) {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $target_db = $db ? $db : $this->db;
+        $columns = [
+            'app_version' => 'VARCHAR(50) DEFAULT NULL',
+            'device_model' => 'VARCHAR(100) DEFAULT NULL',
+            'os_version' => 'VARCHAR(50) DEFAULT NULL',
+        ];
+        foreach ($columns as $col => $definition) {
+            $target_db->sql("SHOW COLUMNS FROM `users` LIKE '$col'");
+            $exists = $target_db->getResult();
+            if (empty($exists)) {
+                $target_db->sql("ALTER TABLE `users` ADD COLUMN `$col` $definition");
+            }
+        }
+        $checked = true;
+    }
+
+    /**
+     * Build escaped SQL SET clauses for non-empty device fields from request data.
+     */
+    public function collect_device_info_set_clauses($db = null, $source = null) {
+        $target_db = $db ? $db : $this->db;
+        $data = is_array($source) ? $source : $_POST;
+        $clauses = [];
+        $fields = [
+            'app_version' => 50,
+            'device_model' => 100,
+            'os_version' => 50,
+        ];
+        foreach ($fields as $field => $max_len) {
+            if (isset($data[$field])) {
+                $val = trim((string)$this->xss_clean($data[$field]));
+                if ($val !== '') {
+                    if (strlen($val) > $max_len) {
+                        $val = substr($val, 0, $max_len);
+                    }
+                    $escaped = $target_db->escapeString($val);
+                    $clauses[] = "`$field` = '$escaped'";
+                }
+            }
+        }
+        return $clauses;
+    }
+
+    /**
+     * Persist app_version, device_model, and os_version onto users row when supplied.
+     */
+    public function update_user_device_info($user_id, $db = null, $source = null) {
+        $uid = (int)$user_id;
+        if ($uid <= 0) {
+            return;
+        }
+        $target_db = $db ? $db : $this->db;
+        $clauses = $this->collect_device_info_set_clauses($target_db, $source);
+        if (!empty($clauses)) {
+            $this->ensure_users_device_columns($target_db);
+            $target_db->sql("UPDATE `users` SET " . implode(', ', $clauses) . " WHERE `id` = '$uid'");
+        }
+    }
+
 }
 ?>
