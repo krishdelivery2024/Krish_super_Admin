@@ -347,8 +347,15 @@ if (!empty($last_id) && $last_id > 0) {
 	// Two-stage dispatch: Phase-1 notifies only online boys in this pickup
 	// zone within 4 km of the pickup point; Phase-2 broadcasts to all online
 	// boys across the service area after 60 seconds.
-	$message = "New parcel delivery request #" . $last_id . " is ready. Open the app to view the details.";
-	$fn->dispatch_new_order('parcel', $last_id, 'New Parcel Order', $message);
+	$service_label = ($service_type === 'shipping') ? 'Shipping' : 'Parcel';
+	$message = "New " . strtolower($service_label) . " delivery request #" . $last_id . " is ready. Open the app to view the details.";
+	$fn->dispatch_new_order('parcel', $last_id, 'New ' . $service_label . ' Order', $message);
+	try {
+		$admin_msg = "New " . $service_label . " Order #" . $last_id . " received.";
+		$fn->send_new_order_notification("New " . $service_label . " Order Received", $admin_msg, ($service_type === 'shipping' ? 'shipping_order' : 'parcel_order'));
+	} catch (\Throwable $e) {
+		error_log("Admin notification error for $service_type #$last_id: " . $e->getMessage());
+	}
 }
 
 $response["error"] 	= false;

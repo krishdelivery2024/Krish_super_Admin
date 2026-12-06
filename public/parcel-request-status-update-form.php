@@ -50,7 +50,14 @@
 				}else if((string)$otp !== (string)$order['otp']){
 					$flash_error = "Invalid OTP. Please ask the customer for the correct OTP.";
 				}else{
-					$sql_query = "UPDATE parcel_requests SET status = 'delivered' WHERE id = ".$ID;
+					$order_pm = isset($order['payment_method']) ? strtolower(trim((string)$order['payment_method'])) : '';
+					$order_ps = isset($order['payment_status']) ? strtolower(trim((string)$order['payment_status'])) : '';
+					$is_cod_order = in_array($order_pm, array('cod', 'cash', 'cash on delivery', ''), true);
+					if ($is_cod_order && $order_ps !== 'paid' && $order_ps !== 'failed') {
+						$sql_query = "UPDATE parcel_requests SET status = 'delivered', payment_status = 'paid', driver_payment_status = 'collected' WHERE id = ".$ID;
+					} else {
+						$sql_query = "UPDATE parcel_requests SET status = 'delivered' WHERE id = ".$ID;
+					}
 					$db->sql($sql_query);
 					$flash_success = "Parcel marked as delivered successfully.";
 				}
@@ -127,7 +134,26 @@
 					<div class="kv"><b>Weight (kg)</b><span><?php echo $order['weight_kg'] != '' ? $order['weight_kg'] : '-'; ?></span></div>
 					<div class="kv"><b>Distance (km)</b><span><?php echo $order['distance_km'] != '' ? $order['distance_km'] : '-'; ?></span></div>
 					<div class="kv"><b>Total Fare</b><span>&#8377;<?php echo $order['total_price'] ?: '0.00'; ?></span></div>
-					<div class="kv"><b>Payment</b><span><?php echo ucwords($order['payment_status']); ?></span></div>
+					<?php
+						$disp_pay_status = strtolower(trim((string)$order['payment_status']));
+						$disp_pay_method = strtolower(trim((string)$order['payment_method']));
+						if ($current_status == 'delivered' && in_array($disp_pay_method, array('cod', 'cash', 'cash on delivery', ''), true) && $disp_pay_status !== 'failed') {
+							$disp_pay_status = 'paid';
+						}
+						if ($disp_pay_method === 'cod' || $disp_pay_method === 'cash on delivery') {
+							$disp_pay_mode = 'COD (Cash on Delivery)';
+						} elseif ($disp_pay_method === 'cash') {
+							$disp_pay_mode = 'Cash';
+						} elseif ($disp_pay_method === 'razorpay') {
+							$disp_pay_mode = 'Online (Razorpay)';
+						} elseif ($disp_pay_method !== '') {
+							$disp_pay_mode = ucwords($disp_pay_method);
+						} else {
+							$disp_pay_mode = ($disp_pay_status === 'paid' && !empty($order['payment_id'])) ? 'Online (Razorpay)' : 'COD';
+						}
+					?>
+					<div class="kv"><b>Payment Mode</b><span><?php echo htmlspecialchars($disp_pay_mode); ?></span></div>
+					<div class="kv"><b>Payment</b><span><?php echo ucwords($disp_pay_status ?: 'pending'); ?></span></div>
 					<div class="kv"><b>Pickup Time</b><span><?php echo $order['pickup_time'] ?: '-'; ?></span></div>
 					<div class="kv"><b>Placed On</b><span><?php echo $order['created_at']; ?></span></div>
 					<div class="kv"><b>User</b><span><?php echo (!empty($order['user_name']))?$order['user_name'].' ('.$order['user_mobile'].')':'User #'.$order['user_id']; ?></span></div>

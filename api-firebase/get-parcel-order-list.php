@@ -42,6 +42,12 @@ $db->sql($sql);
 $res = $db->getResult();
 
 for ($i = 0; $i < count($res); $i++) {
+    $row_status_chk = strtolower(trim((string)$res[$i]['status']));
+    $row_pm_chk = strtolower(trim((string)$res[$i]['payment_method']));
+    $row_ps_chk = strtolower(trim((string)$res[$i]['payment_status']));
+    if ($row_status_chk === 'delivered' && in_array($row_pm_chk, array('cod', 'cash', 'cash on delivery', ''), true) && $row_ps_chk !== 'failed') {
+        $res[$i]['payment_status'] = 'paid';
+    }
     $images = (!empty($res[$i]['parcel_image'])) ? array_filter(array_map('trim', explode(',', $res[$i]['parcel_image']))) : array();
     $res[$i]['parcel_images'] = array_map(function ($img) {
         return DOMAIN_URL . $img;

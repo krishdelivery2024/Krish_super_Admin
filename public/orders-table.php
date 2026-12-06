@@ -188,7 +188,7 @@
 									<th data-field="total" data-sortable='true' data-visible="true">Total(<?=$settings['currency']?>)</th>
 									<th data-field="delivery_charge" data-sortable='true'>D.Chrg</th>
 									<th data-field="distance" data-sortable='false' data-visible="true">Distance</th>
-									<th data-field="tax" data-sortable='false'>Tax <?=$settings['currency']?>(%)</th>
+									<th data-field="tax" data-sortable='false' data-visible="false">Tax <?=$settings['currency']?>(%)</th>
 									<th data-field="discount" data-sortable='true' data-visible="false">Disc.<?=$settings['currency']?>(%)</th>
 									<th data-field="promo_code" data-sortable='true' data-visible="false">Promo Code</th>
 									<th data-field="promo_discount" data-sortable='true' data-visible="false">Promo Disc.(<?=$settings['currency']?>)</th>

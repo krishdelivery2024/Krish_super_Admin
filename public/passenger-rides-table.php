@@ -146,6 +146,7 @@
                             <th data-field="driver_name">Assigned Driver</th>
                             <th data-field="otp">Start OTP</th>
                             <th data-field="status">Trip Status</th>
+                            <th data-field="payment_method" data-sortable="true">Payment Mode</th>
                             <th data-field="payment">Payment</th>
                         </tr>
                         </thead>

@@ -1732,7 +1732,14 @@ if (isset($_POST['update_parcel_order_status']) && isset($_POST['order_id'])) {
 			die;
 		}
 
-		$sql = "UPDATE parcel_requests SET status = 'delivered' WHERE id = '$id'";
+		$parcel_pm = isset($parcel['payment_method']) ? strtolower(trim((string)$parcel['payment_method'])) : '';
+		$parcel_ps = isset($parcel['payment_status']) ? strtolower(trim((string)$parcel['payment_status'])) : '';
+		$is_cod_parcel = in_array($parcel_pm, array('cod', 'cash', 'cash on delivery', ''), true);
+		if ($is_cod_parcel && $parcel_ps !== 'paid' && $parcel_ps !== 'failed') {
+			$sql = "UPDATE parcel_requests SET status = 'delivered', payment_status = 'paid', driver_payment_status = 'collected' WHERE id = '$id'";
+		} else {
+			$sql = "UPDATE parcel_requests SET status = 'delivered' WHERE id = '$id'";
+		}
 		$db->sql($sql);
 
 		// Credit delivery boy commission

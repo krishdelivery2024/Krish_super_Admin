@@ -55,6 +55,12 @@ if (count($res) == 0) {
 }
 
 $row = $res[0];
+$row_status_chk = strtolower(trim((string)$row['status']));
+$row_pm_chk = strtolower(trim((string)$row['payment_method']));
+$row_ps_chk = strtolower(trim((string)$row['payment_status']));
+if ($row_status_chk === 'delivered' && in_array($row_pm_chk, array('cod', 'cash', 'cash on delivery', ''), true) && $row_ps_chk !== 'failed') {
+    $row['payment_status'] = 'paid';
+}
 // Sent as a path relative to the site root rather than a full URL, so the app can
 // build the address from its own base URL. That base differs per environment
 // (adb reverse proxy locally, LAN address, production domain) and a hardcoded

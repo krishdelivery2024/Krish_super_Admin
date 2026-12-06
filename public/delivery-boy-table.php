@@ -523,6 +523,9 @@ if ($is_sub_admin) {
                     '</div>' +
                 '</div>' +
                 '<div class="db-popup-actions">' +
+                    '<a href="delivery-boy-report.php?delivery_boy_id=' + esc(boy.id) + '" class="btn btn-success">' +
+                        '<i class="fa fa-list-alt"></i> Orders' +
+                    '</a>' +
                     '<a href="tel:' + esc(boy.mobile) + '" class="btn btn-primary">' +
                         '<i class="fa fa-phone"></i> Call Boy' +
                     '</a>' +

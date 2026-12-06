@@ -62,6 +62,42 @@ if (isset($config['system_timezone']) && isset($config['system_timezone_gmt'])) 
 	$db->sql("SET `time_zone` = '+05:30'");
 }
 
+if (!function_exists('format_parcel_payment_mode')) {
+	function format_parcel_payment_mode($row)
+	{
+		$pm = isset($row['payment_method']) ? strtolower(trim((string) $row['payment_method'])) : '';
+		$ps = isset($row['payment_status']) ? strtolower(trim((string) $row['payment_status'])) : '';
+		$pid = isset($row['payment_id']) ? trim((string) $row['payment_id']) : '';
+		$svc = isset($row['service_type']) ? strtolower(trim((string) $row['service_type'])) : '';
+
+		if ($pm === '' && $ps === 'paid' && $pid !== '') {
+			$pm = 'razorpay';
+		}
+
+		if ($pm === 'cod' || $pm === 'cash on delivery') {
+			$badge = "<span class='label label-default'>COD</span>";
+		} elseif ($pm === 'cash') {
+			$badge = "<span class='label label-default'>Cash</span>";
+		} elseif ($pm === 'razorpay' || $pm === 'online') {
+			$label = ($pm === 'razorpay') ? 'Online (Razorpay)' : 'Online';
+			$badge = "<span class='label label-info'>" . $label . "</span>";
+		} elseif ($pm === 'paid to admin') {
+			$badge = "<span class='label label-primary'>Paid to Admin</span>";
+		} elseif ($pm !== '') {
+			$badge = "<span class='label label-info'>" . htmlspecialchars(ucwords($pm)) . "</span>";
+		} elseif ($svc === 'passenger') {
+			$badge = ($ps === 'pending_cash') ? "<span class='label label-default'>Cash</span>" : "<span class='text-muted'>Not Selected</span>";
+		} else {
+			$badge = "<span class='label label-default'>COD</span>";
+		}
+
+		if ($pid !== '' && $pid !== 'ADMIN_COLLECTED') {
+			$badge .= "<br><small class='text-muted' style='font-family:monospace;font-size:10px;'>" . htmlspecialchars($pid) . "</small>";
+		}
+		return $badge;
+	}
+}
+
 //data of 'ORDERS' table goes here
 if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 	$offset = 0;
@@ -528,6 +564,42 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 }
 
 
+
+if (!function_exists('format_parcel_payment_mode')) {
+	function format_parcel_payment_mode($row)
+	{
+		$pm = isset($row['payment_method']) ? strtolower(trim((string) $row['payment_method'])) : '';
+		$ps = isset($row['payment_status']) ? strtolower(trim((string) $row['payment_status'])) : '';
+		$pid = isset($row['payment_id']) ? trim((string) $row['payment_id']) : '';
+		$svc = isset($row['service_type']) ? strtolower(trim((string) $row['service_type'])) : '';
+
+		if ($pm === '' && $ps === 'paid' && $pid !== '') {
+			$pm = 'razorpay';
+		}
+
+		if ($pm === 'cod' || $pm === 'cash on delivery') {
+			$badge = "<span class='label label-default'>COD</span>";
+		} elseif ($pm === 'cash') {
+			$badge = "<span class='label label-default'>Cash</span>";
+		} elseif ($pm === 'razorpay' || $pm === 'online') {
+			$label = ($pm === 'razorpay') ? 'Online (Razorpay)' : 'Online';
+			$badge = "<span class='label label-info'>" . $label . "</span>";
+		} elseif ($pm === 'paid to admin') {
+			$badge = "<span class='label label-primary'>Paid to Admin</span>";
+		} elseif ($pm !== '') {
+			$badge = "<span class='label label-info'>" . htmlspecialchars(ucwords($pm)) . "</span>";
+		} elseif ($svc === 'passenger') {
+			$badge = ($ps === 'pending_cash') ? "<span class='label label-default'>Cash</span>" : "<span class='text-muted'>Not Selected</span>";
+		} else {
+			$badge = "<span class='label label-default'>COD</span>";
+		}
+
+		if ($pid !== '' && $pid !== 'ADMIN_COLLECTED') {
+			$badge .= "<br><small class='text-muted' style='font-family:monospace;font-size:10px;'>" . htmlspecialchars($pid) . "</small>";
+		}
+		return $badge;
+	}
+}
 
 //data of 'ORDERS' table goes here
 if (isset($_GET['table']) && $_GET['table'] == 'incomplte_orders') {
@@ -2426,6 +2498,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'delivery-boys') {
 		$operate .= " <a class='btn btn-xs btn-primary transfer-fund' data-id='" . $row['id'] . "' data-name='" . $row['name'] . "' data-mobile='" . $row['mobile'] . "' data-address='" . $row['address'] . "' data-balance='" . $row['balance'] . "' data-toggle='modal' data-target='#fundTransferModal' title='Fund Transfer'><i class='fa fa-chevron-circle-right'></i></a>";
 
 		$operate .= " <a class='btn btn-xs btn-info view-all-docs' data-id='" . $row['id'] . "' data-name='" . $esc($row['name']) . "' data-profile='" . $esc($profile_url) . "' data-aadhaar='" . $esc($aadhaar_url) . "' data-licence='" . $esc($licence_url) . "' title='View Documents'><i class='fa fa-file-text-o'></i></a>";
+
+		$operate .= " <a class='btn btn-xs btn-success' href='delivery-boy-report.php?delivery_boy_id=" . (int) $row['id'] . "' title='Assigned Order Details (Food, Parcel, Shipping, Ride)'><i class='fa fa-list-alt'></i></a>";
 		// $operate .= "<a class='btn btn-xs btn-danger delete-district' data-id='".$row['id']."' title='Delete'><i class='fas fa-trash'></i></a>";
 
 		$tempRow['id'] = $row['id'];
@@ -3134,13 +3208,21 @@ if (isset($_GET['table']) && $_GET['table'] == 'shipping_requests') {
 		$tempRow['distance_km'] = !empty($row['distance_km']) ? $row['distance_km'] . ' km' : '-';
 		$tempRow['total_price'] = '<strong>&#8377; ' . number_format((float) $row['grand_total'], 2) . '</strong><br/><small class="text-muted">Net: &#8377; ' . $row['total_price'] . '</small>';
 
-		$payment_status = strtolower($row['payment_status']);
+		$tempRow['payment_method'] = format_parcel_payment_mode($row);
+
+		$payment_status = strtolower(trim((string)$row['payment_status']));
+		$row_status_chk = strtolower(trim((string)$row['status']));
+		$row_pm_chk = strtolower(trim((string)$row['payment_method']));
+		if ($row_status_chk === 'delivered' && in_array($row_pm_chk, array('cod', 'cash', 'cash on delivery', ''), true) && $payment_status !== 'failed') {
+			$payment_status = 'paid';
+		}
+		$pm_badge_suffix = !empty($row['payment_method']) ? ' (' . htmlspecialchars(strtoupper($row['payment_method'])) . ')' : '';
 		if ($payment_status == 'paid') {
-			$tempRow['payment_status'] = "<label class='label label-success'>Paid (" . strtoupper($row['payment_method']) . ")</label>";
+			$tempRow['payment_status'] = "<label class='label label-success'>Paid" . $pm_badge_suffix . "</label>";
 		} else if ($payment_status == 'failed') {
 			$tempRow['payment_status'] = "<label class='label label-danger'>Failed</label>";
 		} else {
-			$tempRow['payment_status'] = "<label class='label label-warning'>Pending (" . strtoupper($row['payment_method']) . ")</label>";
+			$tempRow['payment_status'] = "<label class='label label-warning'>Pending" . $pm_badge_suffix . "</label>";
 		}
 
 		$tempRow['user_name'] = (!empty($row['user_name'])) ? $row['user_name'] . '<br/><small>' . $row['user_mobile'] . '</small>' : 'User #' . $row['user_id'];
@@ -3237,7 +3319,13 @@ if (isset($_GET['table']) && $_GET['table'] == 'parcel_requests') {
 		$tempRow['base_price'] = '&#8377; ' . ($row['base_price'] > 0 ? $row['base_price'] : '0.00');
 		$tempRow['per_km_price'] = '&#8377; ' . ($row['per_km_price'] > 0 ? $row['per_km_price'] : '0.00');
 		$tempRow['total_price'] = '&#8377; ' . ($row['total_price'] > 0 ? $row['total_price'] : '0.00');
-		$payment_status = strtolower($row['payment_status']);
+		$tempRow['payment_method'] = format_parcel_payment_mode($row);
+		$payment_status = strtolower(trim((string)$row['payment_status']));
+		$row_status_chk = strtolower(trim((string)$row['status']));
+		$row_pm_chk = strtolower(trim((string)$row['payment_method']));
+		if ($row_status_chk === 'delivered' && in_array($row_pm_chk, array('cod', 'cash', 'cash on delivery', ''), true) && $payment_status !== 'failed') {
+			$payment_status = 'paid';
+		}
 		if ($payment_status == 'paid') {
 			$tempRow['payment_status'] = "<label class='label label-success'>Paid</label>";
 		} else if ($payment_status == 'failed') {
@@ -3420,12 +3508,14 @@ if (isset($_GET['table']) && $_GET['table'] == 'passenger_rides') {
 			$tempRow['status'] = "<label class='label label-default'>" . $row['status'] . "</label>";
 		}
 
-		$pay_status = strtolower($row['payment_status']);
-		$pay_method = !empty($row['payment_method']) ? strtoupper($row['payment_method']) : 'CASH';
+		$tempRow['payment_method'] = format_parcel_payment_mode($row);
+		$pay_status = strtolower(trim((string)$row['payment_status']));
+		$pay_method = !empty($row['payment_method']) ? strtoupper($row['payment_method']) : ($pay_status === 'paid' ? 'ONLINE' : ($pay_status === 'pending_cash' ? 'CASH' : ''));
+		$pm_suffix = ($pay_method !== '') ? ' (' . htmlspecialchars($pay_method) . ')' : '';
 		if ($pay_status == 'paid') {
-			$tempRow['payment'] = "<span class='label label-success'>PAID (" . $pay_method . ")</span>";
+			$tempRow['payment'] = "<span class='label label-success'>PAID" . $pm_suffix . "</span>";
 		} else {
-			$tempRow['payment'] = "<span class='label label-warning'>PENDING (" . $pay_method . ")</span>";
+			$tempRow['payment'] = "<span class='label label-warning'>PENDING" . $pm_suffix . "</span>";
 		}
 
 		$tempRow['created_at'] = !empty($row['created_at']) ? date('d-m-Y H:i', strtotime($row['created_at'])) : '-';
@@ -3773,48 +3863,46 @@ if (isset($_GET['table']) && $_GET['table'] == 'wallet-transactions') {
 
 if (isset($_GET['table']) && $_GET['table'] == 'delivery_boy_report') {
 
-	$rows = array();
-
 	$offset = 0;
 	$limit = 1000;
 
 	if (isset($_GET['offset'])) {
-		$offset = (int) $_GET['offset'];
+		$offset = max(0, (int) $_GET['offset']);
 	}
 
 	if (isset($_GET['limit'])) {
-		$limit = (int) $_GET['limit'];
+		$limit = max(1, (int) $_GET['limit']);
 	}
 
-	$sort_map = array(
-		'id' => 'o.id',
-		'order_date' => 'o.date_added',
-		'delivery_boy_name' => 'db.name',
-		'delivery_boy_mobile' => 'db.mobile',
-		'zone_name' => 'z.name',
-		'delivery_boy_zone_name' => 'dz.name',
-		'delivery_charge' => 'o.delivery_charge',
-		'distance' => 'o.delivery_charge',
-		'final_total' => 'o.final_total',
-		'platform_fee' => 'o.platform_fee',
-		'convenience_fee' => 'o.convenience_fee',
-		'payment_method' => 'o.payment_method',
-		'active_status' => 'o.active_status',
+	$sort_key = isset($_GET['sort']) ? trim((string) $_GET['sort']) : 'order_date';
+	$valid_sort_keys = array(
+		'id',
+		'order_date',
+		'delivery_boy_name',
+		'delivery_boy_mobile',
+		'zone_name',
+		'delivery_boy_zone_name',
+		'delivery_charge',
+		'distance',
+		'final_total',
+		'platform_fee',
+		'convenience_fee',
+		'payment_method',
+		'active_status',
 	);
-	$sort_key = isset($_GET['sort']) ? $_GET['sort'] : 'id';
-	$sort = isset($sort_map[$sort_key]) ? $sort_map[$sort_key] : 'o.id';
+	if (!in_array($sort_key, $valid_sort_keys, true)) {
+		$sort_key = 'order_date';
+	}
 
-	$order = isset($_GET['order']) ? strtoupper($_GET['order']) : 'DESC';
-	if (!in_array($order, array('ASC', 'DESC'))) {
+	$order = isset($_GET['order']) ? strtoupper((string) $_GET['order']) : 'DESC';
+	if (!in_array($order, array('ASC', 'DESC'), true)) {
 		$order = 'DESC';
 	}
 
-	$keyword = !empty($_GET['search']) ? trim($_GET['search']) : "";
+	$keyword = !empty($_GET['search']) ? trim((string) $_GET['search']) : "";
+	$kw_esc = ($keyword !== '') ? $db->escapeString($keyword) : "";
 
 	// ================= Payment method filter =================
-	// Whitelist approach so we never concatenate a raw $_GET value
-	// straight into SQL. Values match exactly what's stored/displayed
-	// for orders.payment_method.
 	$valid_payment_methods = array('Cash on Delivery', 'Online Payment', 'Paid to Admin');
 	$payment_method_filter = (!empty($_GET['payment_method']) && in_array($_GET['payment_method'], $valid_payment_methods, true))
 		? $_GET['payment_method']
@@ -3823,300 +3911,510 @@ if (isset($_GET['table']) && $_GET['table'] == 'delivery_boy_report') {
 	// ================= Delivery boy filter =================
 	$delivery_boy_filter_id = !empty($_GET['delivery_boy_id']) ? (int) $_GET['delivery_boy_id'] : 0;
 
+	// ================= Service type filter =================
+	$service_type_raw = isset($_GET['service_type']) ? strtolower(trim((string) $_GET['service_type'])) : '';
+	if ($service_type_raw === 'ride') {
+		$service_type_raw = 'passenger';
+	}
+	$valid_service_types = array('food', 'parcel', 'shipping', 'passenger');
+	$service_type_filter = in_array($service_type_raw, $valid_service_types, true) ? $service_type_raw : '';
+
 	// ================= Zone filter =================
-	// 0 is a meaningful selection ("orders with no zone recorded"), so it
-	// cannot be used as the "no filter" sentinel. Test the raw string
-	// first: (int)"abc" is also 0, which would silently turn junk into
-	// an unassigned-only report instead of ignoring the filter.
 	$zone_filter_raw = isset($_GET['zone_id']) ? trim((string) $_GET['zone_id']) : '';
 	$zone_filter_id = -1;
 	if ($zone_filter_raw !== '' && ctype_digit($zone_filter_raw)) {
 		$zone_filter_id = (int) $zone_filter_raw;
 	}
 
-	// ================= Build extra filters once, appended to whichever WHERE branch runs =================
-	$extra_filters = "";
-	if (!empty($payment_method_filter)) {
-		if ($payment_method_filter === 'Cash on Delivery') {
-			$extra_filters .= " AND LOWER(o.payment_method) IN ('cod', 'cash on delivery') ";
-		} elseif ($payment_method_filter === 'Paid to Admin') {
-			$extra_filters .= " AND LOWER(o.payment_method) = 'paid to admin' ";
-		} elseif ($payment_method_filter === 'Online Payment') {
-			$extra_filters .= " AND LOWER(o.payment_method) NOT IN ('cod', 'cash on delivery', 'paid to admin') ";
-		} else {
-			$extra_filters .= " AND o.payment_method = '" . $db->escapeString($payment_method_filter) . "' ";
-		}
-	}
-	if ($delivery_boy_filter_id > 0) {
-		$extra_filters .= " AND o.delivery_boy_id = '" . $delivery_boy_filter_id . "' ";
-	}
-	// Zone filter. 0 is a real selection meaning "orders with no zone
-	// recorded" (orders that predate the column), -1/absent means no filter.
-	if ($zone_filter_id === 0) {
-		$extra_filters .= " AND o.zone_id IS NULL ";
-	} elseif ($zone_filter_id > 0) {
-		$extra_filters .= " AND o.zone_id = '" . $zone_filter_id . "' ";
-	}
-
 	// ================= Order status filter =================
-	$order_status_raw = isset($_GET['order_status']) ? strtolower(trim($_GET['order_status'])) : '';
-	if (!empty($order_status_raw)) {
-		if ($order_status_raw === 'delivered' || $order_status_raw === 'completed') {
-			$extra_filters .= " AND o.active_status IN ('delivered', 'completed') ";
-		} elseif ($order_status_raw === 'cancelled' || $order_status_raw === 'canceled') {
-			$extra_filters .= " AND o.active_status IN ('cancelled', 'canceled') ";
-		} elseif ($order_status_raw === 'received' || $order_status_raw === 'pending') {
-			$extra_filters .= " AND o.active_status IN ('received', 'pending') ";
-		} elseif ($order_status_raw === 'processed' || $order_status_raw === 'processing') {
-			$extra_filters .= " AND o.active_status IN ('processed', 'processing') ";
-		} elseif ($order_status_raw === 'shipped') {
-			$extra_filters .= " AND o.active_status = 'shipped' ";
-		} elseif ($order_status_raw === 'returned') {
-			$extra_filters .= " AND o.active_status = 'returned' ";
-		} else {
-			$extra_filters .= " AND o.active_status = '" . $db->escapeString($order_status_raw) . "' ";
+	$order_status_raw = isset($_GET['order_status']) ? strtolower(trim((string) $_GET['order_status'])) : '';
+
+	// ================= Date range filter =================
+	$normalize_report_date = function ($d) {
+		$d = trim((string) $d);
+		if ($d === '') {
+			return '';
 		}
-	}
-
-	$select_block = "
-            SELECT
-                o.id,
-                o.latitude,
-                o.longitude,
-                s.latitude          AS seller_lat,
-                s.longitude         AS seller_lng,
-                db.name             AS delivery_boy_name,
-                db.mobile           AS delivery_boy_mobile,
-                db.bonus            AS delivery_boy_bonus,
-                COALESCE(o.delivery_boy_commission, db.commission) AS delivery_boy_commission,
-                db.zone_id          AS delivery_boy_zone_id,
-                dz.name             AS delivery_boy_zone_name,
-                o.zone_id,
-                z.name              AS zone_name,
-                o.date_added,
-                o.final_total,
-                o.delivery_charge,
-                o.platform_fee,
-                o.convenience_fee,
-                o.payment_method,
-                o.active_status,
-     
-                -- product name + quantity + unit combined into ONE string
-                -- per item BEFORE aggregating, so they can never drift apart.
-                GROUP_CONCAT(
-                    CONCAT(
-                        COALESCE(p.name, '-'),
-                        ' - ',
-                        COALESCE(oi.quantity, 0),
-                        ' ',
-                        COALESCE(un.name, '')
-                    )
-                    ORDER BY oi.id SEPARATOR '||'
-                ) AS product_details,
-     
-                -- No DISTINCT here, and same ORDER BY oi.id as above, so this
-                -- list stays the same length/order as product_details.
-                GROUP_CONCAT(
-                    ROUND(COALESCE(NULLIF(oi.sub_total, 0), (COALESCE(NULLIF(oi.discounted_price, 0), oi.price, pv.discounted_price, 0) * COALESCE(oi.quantity, 1))), 2)
-                    ORDER BY oi.id SEPARATOR '||'
-                ) AS discounted_price_list
-     
-            FROM orders o
-
-            LEFT JOIN seller s
-                ON s.id = o.seller_id
-     
-            LEFT JOIN order_items oi
-                ON oi.order_id = o.id
-     
-            LEFT JOIN product_variant pv
-                ON pv.id = oi.product_variant_id
-     
-            LEFT JOIN products p
-                ON p.id = pv.product_id
-     
-            LEFT JOIN unit un
-                ON un.id = pv.measurement_unit_id
-     
-            LEFT JOIN delivery_boys db
-                ON db.id = o.delivery_boy_id
-
-            LEFT JOIN zone z
-                ON z.id = o.zone_id
-
-            LEFT JOIN zone dz
-                ON dz.id = db.zone_id
-        ";
-
-
-	if (!empty($_GET['start_date']) && !empty($_GET['end_date'])) {
-
-		$month = $_GET['start_date'];
-		$daysago = $_GET['end_date'];
-
-		$where = "
-                WHERE DATE(o.date_added) >= '" . $month . "'
-                AND DATE(o.date_added) <= '" . $daysago . "'
-            ";
-
-		if (!empty($keyword)) {
-			$where .= "
-                    AND (
-                        db.name LIKE '%" . $keyword . "%'
-                        OR db.mobile LIKE '%" . $keyword . "%'
-                        OR p.name LIKE '%" . $keyword . "%'
-                    )
-                ";
+		if (strpos($d, '/') !== false) {
+			$parts = explode('/', $d);
+			if (count($parts) === 3) {
+				$d = trim($parts[2]) . '-' . trim($parts[1]) . '-' . trim($parts[0]);
+			}
 		}
-
-		$where .= $extra_filters;
-
-	} else {
-
-
-		$where = "
-                WHERE o.date_added > DATE_SUB(NOW(), INTERVAL 1 MONTH)
-            ";
-
-		if (!empty($keyword)) {
-			$where .= "
-                    AND (
-                        db.name LIKE '%" . $keyword . "%'
-                        OR db.mobile LIKE '%" . $keyword . "%'
-                        OR p.name LIKE '%" . $keyword . "%'
-                    )
-                ";
-		}
-
-		$where .= $extra_filters;
-	}
-
-	$sql_query = $select_block . $where . "
-            GROUP BY o.id
-            ORDER BY " . $sort . " " . $order . "
-            LIMIT " . $offset . ", " . $limit;
-
-	$db->sql($sql_query);
-
-	$res = $db->getResult();
-
-	if (!is_array($res)) {
-		$res = array();
-	}
+		return preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) ? $d : '';
+	};
+	$start_date = $normalize_report_date(isset($_GET['start_date']) ? $_GET['start_date'] : '');
+	$end_date = $normalize_report_date(isset($_GET['end_date']) ? $_GET['end_date'] : '');
 
 	$status_labels = array(
 		'pending' => 'Pending',
+		'searching' => 'Searching',
 		'received' => 'Received',
 		'processing' => 'Processing',
 		'processed' => 'Processed',
+		'accepted' => 'Accepted',
+		'arrived' => 'Driver Arrived',
 		'shipped' => 'Shipped',
+		'picked' => 'Picked',
+		'started' => 'In Progress',
 		'completed' => 'Delivered',
 		'delivered' => 'Delivered',
 		'cancelled' => 'Cancelled',
 		'canceled' => 'Cancelled',
+		'rejected' => 'Cancelled',
 		'returned' => 'Returned',
 	);
 
 	$db_report_sys_config = $fn->get_configurations();
 	$global_db_comm = isset($db_report_sys_config['delivery_boy_commission']) && $db_report_sys_config['delivery_boy_commission'] !== '' ? floatval($db_report_sys_config['delivery_boy_commission']) : (isset($db_report_sys_config['delivery-boy-bonus-percentage']) ? floatval($db_report_sys_config['delivery-boy-bonus-percentage']) : 0.0);
 
-	foreach ($res as $row) {
+	$sortable_items = array();
+	$pick_sort_val = function ($key, $meta) {
+		return isset($meta[$key]) ? $meta[$key] : '';
+	};
 
-		if (!is_array($row)) {
-			continue;
+	// =========================================================
+	// 1. FOOD ORDERS (orders table)
+	// =========================================================
+	if ($service_type_filter === '' || $service_type_filter === 'food') {
+		$food_where = " WHERE 1=1 ";
+		if ($start_date !== '' && $end_date !== '') {
+			$food_where .= " AND DATE(o.date_added) >= '" . $db->escapeString($start_date) . "' AND DATE(o.date_added) <= '" . $db->escapeString($end_date) . "' ";
+		} elseif ($start_date !== '') {
+			$food_where .= " AND DATE(o.date_added) >= '" . $db->escapeString($start_date) . "' ";
+		} elseif ($end_date !== '') {
+			$food_where .= " AND DATE(o.date_added) <= '" . $db->escapeString($end_date) . "' ";
 		}
 
-		$tempRow = array();
-
-		$tempRow['id'] = $row['id'];
-		$tempRow['delivery_boy_name'] = !empty($row['delivery_boy_name']) ? $row['delivery_boy_name'] : '-';
-		$tempRow['delivery_boy_mobile'] = !empty($row['delivery_boy_mobile']) ? $row['delivery_boy_mobile'] : '-';
-
-		// Zone the order was delivered to, which is the same zone the
-		// fees were charged from. The delivery boy's own assigned zone is
-		// reported alongside it because the two can legitimately differ.
-		$tempRow['zone_name'] = !empty($row['zone_name']) ? $row['zone_name'] : 'Unassigned';
-		$tempRow['delivery_boy_zone_name'] = !empty($row['delivery_boy_zone_name']) ? $row['delivery_boy_zone_name'] : '-';
-		$tempRow['order_date'] = !empty($row['date_added']) ? date('d-m-Y H:i', strtotime($row['date_added'])) : '-';
-
-		$tempRow['product_details'] = !empty($row['product_details'])
-			? explode('||', $row['product_details'])
-			: array('-');
-
-		$tempRow['discounted_price'] = !empty($row['discounted_price_list'])
-			? explode('||', $row['discounted_price_list'])
-			: array('0');
-
-		$u_lat = (float) (!empty($row['latitude']) ? $row['latitude'] : 0);
-		$u_lng = (float) (!empty($row['longitude']) ? $row['longitude'] : 0);
-		$s_lat = (float) (!empty($row['seller_lat']) ? $row['seller_lat'] : 0);
-		$s_lng = (float) (!empty($row['seller_lng']) ? $row['seller_lng'] : 0);
-		if ($s_lat == 0 && isset($db_report_sys_config['store_lattitude'])) {
-			$s_lat = (float) $db_report_sys_config['store_lattitude'];
+		if ($payment_method_filter === 'Cash on Delivery') {
+			$food_where .= " AND LOWER(COALESCE(o.payment_method, '')) IN ('cod', 'cash', 'cash on delivery') ";
+		} elseif ($payment_method_filter === 'Paid to Admin') {
+			$food_where .= " AND LOWER(COALESCE(o.payment_method, '')) = 'paid to admin' ";
+		} elseif ($payment_method_filter === 'Online Payment') {
+			$food_where .= " AND LOWER(COALESCE(o.payment_method, '')) NOT IN ('cod', 'cash', 'cash on delivery', 'paid to admin', '') ";
 		}
-		if ($s_lng == 0 && isset($db_report_sys_config['store_longitude'])) {
-			$s_lng = (float) $db_report_sys_config['store_longitude'];
+
+		if ($delivery_boy_filter_id > 0) {
+			$food_where .= " AND o.delivery_boy_id = '" . $delivery_boy_filter_id . "' ";
 		}
-		$dist_val = 0.0;
-		if ($u_lat != 0 && $u_lng != 0 && $s_lat != 0 && $s_lng != 0) {
-			$dist_val = round($fn->GetDeliveryDistance($s_lat, $u_lat, $s_lng, $u_lng), 2);
+		if (!empty($zone_scope_sql)) {
+			$food_where .= " AND o.zone_id" . $zone_scope_sql;
 		}
-		$tempRow['distance'] = ($dist_val > 0) ? $dist_val . ' km' : '-';
+		if ($zone_filter_id === 0) {
+			$food_where .= " AND (o.zone_id IS NULL OR o.zone_id = 0) ";
+		} elseif ($zone_filter_id > 0) {
+			$food_where .= " AND o.zone_id = '" . $zone_filter_id . "' ";
+		}
 
-		$tempRow['final_total'] = $row['final_total'];
-		// Read from the order instead of a hardcoded 2, so a zone that
-		// overrides the platform fee reports what was actually charged.
-		$tempRow['platform_fee'] = !empty($row['platform_fee']) ? $row['platform_fee'] : '0';
-		$tempRow['convenience_fee'] = !empty($row['convenience_fee']) ? $row['convenience_fee'] : '0';
-
-		// Delivery Boy Commission is a fixed amount (default 5 Rs) for every order
-		$db_comm_amt = (isset($row['delivery_boy_commission']) && $row['delivery_boy_commission'] !== '' && floatval($row['delivery_boy_commission']) > 0)
-			? floatval($row['delivery_boy_commission'])
-			: $global_db_comm;
-
-		$del_charge = !empty($row['delivery_charge']) ? floatval($row['delivery_charge']) : 0.0;
-
-		// If delivery charge was stored as 0 or empty, but distance is > 0 and assigned to delivery boy:
-		if ($del_charge <= 0 && $dist_val > 0) {
-			if (!isset($db_report_cached_tariff)) {
-				$db->sql("SELECT in_persion_data FROM delivery_method WHERE id=1");
-				$dmt_res = $db->getResult();
-				$db_report_cached_tariff = isset($dmt_res[0]['in_persion_data']) ? $dmt_res[0]['in_persion_data'] : '';
-			}
-			$calc_chg = (float) $fn->food_delivery_tariff_charge($dist_val, $db_report_cached_tariff);
-			if ($calc_chg > 0) {
-				$del_charge = $calc_chg;
-				// Auto-heal orders table in database for this order
-				$db->sql("UPDATE orders SET delivery_charge = '" . $del_charge . "' WHERE id = '" . (int)$row['id'] . "' AND (delivery_charge = 0 OR delivery_charge = '' OR delivery_charge IS NULL)");
+		if ($order_status_raw !== '') {
+			if ($order_status_raw === 'delivered' || $order_status_raw === 'completed') {
+				$food_where .= " AND LOWER(o.active_status) IN ('delivered', 'completed') ";
+			} elseif ($order_status_raw === 'cancelled' || $order_status_raw === 'canceled') {
+				$food_where .= " AND LOWER(o.active_status) IN ('cancelled', 'canceled') ";
+			} elseif ($order_status_raw === 'received' || $order_status_raw === 'pending') {
+				$food_where .= " AND LOWER(o.active_status) IN ('received', 'pending') ";
+			} elseif ($order_status_raw === 'processed' || $order_status_raw === 'processing') {
+				$food_where .= " AND LOWER(o.active_status) IN ('processed', 'processing') ";
+			} elseif ($order_status_raw === 'shipped') {
+				$food_where .= " AND LOWER(o.active_status) = 'shipped' ";
+			} elseif ($order_status_raw === 'accepted' || $order_status_raw === 'picked') {
+				$food_where .= " AND 1=0 ";
+			} elseif ($order_status_raw === 'returned') {
+				$food_where .= " AND LOWER(o.active_status) = 'returned' ";
+			} else {
+				$food_where .= " AND LOWER(o.active_status) = '" . $db->escapeString($order_status_raw) . "' ";
 			}
 		}
 
-		$tempRow['delivery_charge'] = number_format($del_charge, 2, '.', '');
-		$db_received = round($del_charge - $db_comm_amt, 2);
-		if ($db_received < 0) {
-			$db_received = 0.0;
+		if ($kw_esc !== '') {
+			$food_where .= " AND (
+				db.name LIKE '%" . $kw_esc . "%'
+				OR db.mobile LIKE '%" . $kw_esc . "%'
+				OR p.name LIKE '%" . $kw_esc . "%'
+				OR CAST(o.id AS CHAR) LIKE '%" . $kw_esc . "%'
+			) ";
 		}
 
-		$tempRow['commission_percent'] = '₹' . number_format($db_comm_amt, 2);
-		$tempRow['commission_amount'] = number_format($db_comm_amt, 2, '.', '');
-		$tempRow['delivery_boy_received'] = number_format($db_received, 2, '.', '');
+		$sql_food = "
+			SELECT
+				o.id,
+				o.latitude,
+				o.longitude,
+				s.latitude          AS seller_lat,
+				s.longitude         AS seller_lng,
+				db.name             AS delivery_boy_name,
+				db.mobile           AS delivery_boy_mobile,
+				db.bonus            AS delivery_boy_bonus,
+				COALESCE(o.delivery_boy_commission, db.commission) AS delivery_boy_commission,
+				db.zone_id          AS delivery_boy_zone_id,
+				dz.name             AS delivery_boy_zone_name,
+				o.zone_id,
+				z.name              AS zone_name,
+				o.date_added,
+				o.final_total,
+				o.delivery_charge,
+				o.platform_fee,
+				o.convenience_fee,
+				o.payment_method,
+				o.active_status,
+				GROUP_CONCAT(
+					CONCAT(
+						COALESCE(p.name, '-'),
+						' - ',
+						COALESCE(oi.quantity, 0),
+						' ',
+						COALESCE(un.name, '')
+					)
+					ORDER BY oi.id SEPARATOR '||'
+				) AS product_details,
+				GROUP_CONCAT(
+					ROUND(COALESCE(NULLIF(oi.sub_total, 0), (COALESCE(NULLIF(oi.discounted_price, 0), oi.price, pv.discounted_price, 0) * COALESCE(oi.quantity, 1))), 2)
+					ORDER BY oi.id SEPARATOR '||'
+				) AS discounted_price_list
+			FROM orders o
+			LEFT JOIN seller s ON s.id = o.seller_id
+			LEFT JOIN order_items oi ON oi.order_id = o.id
+			LEFT JOIN product_variant pv ON pv.id = oi.product_variant_id
+			LEFT JOIN products p ON p.id = pv.product_id
+			LEFT JOIN unit un ON un.id = pv.measurement_unit_id
+			LEFT JOIN delivery_boys db ON db.id = o.delivery_boy_id
+			LEFT JOIN zone z ON z.id = o.zone_id
+			LEFT JOIN zone dz ON dz.id = db.zone_id
+			" . $food_where . "
+			GROUP BY o.id
+			ORDER BY o.id DESC
+			LIMIT " . ($offset + $limit);
 
-		// NOTE: payment_method used as-is (assumed already stored as
-		// "Cash on Delivery" / "Online Payment"), same as sales report.
-		$tempRow['payment_method'] = $row['payment_method'];
+		$db->sql($sql_food);
+		$food_res = $db->getResult();
+		if (!is_array($food_res)) {
+			$food_res = array();
+		}
 
-		$status_key = strtolower(trim((string) $row['active_status']));
-		$tempRow['active_status'] = isset($status_labels[$status_key])
-			? $status_labels[$status_key]
-			: ucfirst($status_key);
+		foreach ($food_res as $row) {
+			if (!is_array($row)) {
+				continue;
+			}
+			$tempRow = array();
+			$tempRow['id'] = "<span class='label label-success' style='margin-right:4px;'>Food</span>#" . (int) $row['id'];
+			$tempRow['delivery_boy_name'] = !empty($row['delivery_boy_name']) ? $row['delivery_boy_name'] : '-';
+			$tempRow['delivery_boy_mobile'] = !empty($row['delivery_boy_mobile']) ? $row['delivery_boy_mobile'] : '-';
+			$tempRow['zone_name'] = !empty($row['zone_name']) ? $row['zone_name'] : 'Unassigned';
+			$tempRow['delivery_boy_zone_name'] = !empty($row['delivery_boy_zone_name']) ? $row['delivery_boy_zone_name'] : '-';
+			$tempRow['order_date'] = !empty($row['date_added']) ? date('d-m-Y H:i', strtotime($row['date_added'])) : '-';
+			$tempRow['product_details'] = !empty($row['product_details']) ? explode('||', $row['product_details']) : array('-');
+			$tempRow['discounted_price'] = !empty($row['discounted_price_list']) ? explode('||', $row['discounted_price_list']) : array('0');
 
-		$rows[] = $tempRow;
+			$u_lat = (float) (!empty($row['latitude']) ? $row['latitude'] : 0);
+			$u_lng = (float) (!empty($row['longitude']) ? $row['longitude'] : 0);
+			$s_lat = (float) (!empty($row['seller_lat']) ? $row['seller_lat'] : 0);
+			$s_lng = (float) (!empty($row['seller_lng']) ? $row['seller_lng'] : 0);
+			if ($s_lat == 0 && isset($db_report_sys_config['store_lattitude'])) {
+				$s_lat = (float) $db_report_sys_config['store_lattitude'];
+			}
+			if ($s_lng == 0 && isset($db_report_sys_config['store_longitude'])) {
+				$s_lng = (float) $db_report_sys_config['store_longitude'];
+			}
+			$dist_val = 0.0;
+			if ($u_lat != 0 && $u_lng != 0 && $s_lat != 0 && $s_lng != 0) {
+				$dist_val = round($fn->GetDeliveryDistance($s_lat, $u_lat, $s_lng, $u_lng), 2);
+			}
+			$tempRow['distance'] = ($dist_val > 0) ? $dist_val . ' km' : '-';
+
+			$plat_fee = !empty($row['platform_fee']) ? (float) $row['platform_fee'] : 0.0;
+			$conv_fee = !empty($row['convenience_fee']) ? (float) $row['convenience_fee'] : 0.0;
+			$final_tot = !empty($row['final_total']) ? (float) $row['final_total'] : 0.0;
+			$tempRow['final_total'] = $row['final_total'];
+			$tempRow['platform_fee'] = !empty($row['platform_fee']) ? $row['platform_fee'] : '0';
+			$tempRow['convenience_fee'] = !empty($row['convenience_fee']) ? $row['convenience_fee'] : '0';
+
+			$db_comm_amt = (isset($row['delivery_boy_commission']) && $row['delivery_boy_commission'] !== '' && floatval($row['delivery_boy_commission']) > 0)
+				? floatval($row['delivery_boy_commission'])
+				: $global_db_comm;
+			$del_charge = !empty($row['delivery_charge']) ? floatval($row['delivery_charge']) : 0.0;
+			if ($del_charge <= 0 && $dist_val > 0) {
+				if (!isset($db_report_cached_tariff)) {
+					$db->sql("SELECT in_persion_data FROM delivery_method WHERE id=1");
+					$dmt_res = $db->getResult();
+					$db_report_cached_tariff = isset($dmt_res[0]['in_persion_data']) ? $dmt_res[0]['in_persion_data'] : '';
+				}
+				$calc_chg = (float) $fn->food_delivery_tariff_charge($dist_val, $db_report_cached_tariff);
+				if ($calc_chg > 0) {
+					$del_charge = $calc_chg;
+					$db->sql("UPDATE orders SET delivery_charge = '" . $del_charge . "' WHERE id = '" . (int) $row['id'] . "' AND (delivery_charge = 0 OR delivery_charge = '' OR delivery_charge IS NULL)");
+				}
+			}
+
+			$tempRow['delivery_charge'] = number_format($del_charge, 2, '.', '');
+			$db_received = round($del_charge - $db_comm_amt, 2);
+			if ($db_received < 0) {
+				$db_received = 0.0;
+			}
+
+			$tempRow['commission_percent'] = '₹' . number_format($db_comm_amt, 2);
+			$tempRow['commission_amount'] = number_format($db_comm_amt, 2, '.', '');
+			$tempRow['delivery_boy_received'] = number_format($db_received, 2, '.', '');
+			$tempRow['payment_method'] = $row['payment_method'];
+
+			$status_key = strtolower(trim((string) $row['active_status']));
+			$status_text = isset($status_labels[$status_key]) ? $status_labels[$status_key] : ucfirst($status_key);
+			$tempRow['active_status'] = $status_text;
+
+			$sortable_items[] = array(
+				'row' => $tempRow,
+				'sort_val' => $pick_sort_val($sort_key, array(
+					'id' => (int) $row['id'],
+					'order_date' => !empty($row['date_added']) ? strtotime($row['date_added']) : 0,
+					'delivery_boy_name' => strtolower($tempRow['delivery_boy_name']),
+					'delivery_boy_mobile' => $tempRow['delivery_boy_mobile'],
+					'zone_name' => strtolower($tempRow['zone_name']),
+					'delivery_boy_zone_name' => strtolower($tempRow['delivery_boy_zone_name']),
+					'delivery_charge' => $del_charge,
+					'distance' => $dist_val,
+					'final_total' => $final_tot,
+					'platform_fee' => $plat_fee,
+					'convenience_fee' => $conv_fee,
+					'payment_method' => strtolower((string) $row['payment_method']),
+					'active_status' => strtolower($status_text),
+				)),
+			);
+		}
+	}
+
+	// =========================================================
+	// 2. PARCEL, SHIPPING & RIDE ORDERS (parcel_requests table)
+	// =========================================================
+	if ($service_type_filter === '' || in_array($service_type_filter, array('parcel', 'shipping', 'passenger'), true)) {
+		$pr_where = " WHERE pr.delivery_boy_id > 0 ";
+		if ($delivery_boy_filter_id > 0) {
+			$pr_where .= " AND pr.delivery_boy_id = '" . $delivery_boy_filter_id . "' ";
+		}
+
+		if ($service_type_filter === 'parcel') {
+			$pr_where .= " AND (pr.service_type = 'parcel' OR pr.service_type IS NULL OR pr.service_type = '') ";
+		} elseif ($service_type_filter === 'shipping') {
+			$pr_where .= " AND pr.service_type = 'shipping' ";
+		} elseif ($service_type_filter === 'passenger') {
+			$pr_where .= " AND pr.service_type = 'passenger' ";
+		}
+
+		if ($start_date !== '' && $end_date !== '') {
+			$pr_where .= " AND DATE(pr.created_at) >= '" . $db->escapeString($start_date) . "' AND DATE(pr.created_at) <= '" . $db->escapeString($end_date) . "' ";
+		} elseif ($start_date !== '') {
+			$pr_where .= " AND DATE(pr.created_at) >= '" . $db->escapeString($start_date) . "' ";
+		} elseif ($end_date !== '') {
+			$pr_where .= " AND DATE(pr.created_at) <= '" . $db->escapeString($end_date) . "' ";
+		}
+
+		if ($payment_method_filter === 'Cash on Delivery') {
+			$pr_where .= " AND (LOWER(COALESCE(pr.payment_method, '')) IN ('cod', 'cash', 'cash on delivery') OR (LOWER(COALESCE(pr.payment_method, '')) = '' AND COALESCE(pr.payment_status, '') != 'paid')) ";
+		} elseif ($payment_method_filter === 'Paid to Admin') {
+			$pr_where .= " AND LOWER(COALESCE(pr.payment_method, '')) = 'paid to admin' ";
+		} elseif ($payment_method_filter === 'Online Payment') {
+			$pr_where .= " AND (LOWER(COALESCE(pr.payment_method, '')) NOT IN ('cod', 'cash', 'cash on delivery', 'paid to admin', '') OR (LOWER(COALESCE(pr.payment_method, '')) = '' AND pr.payment_status = 'paid')) ";
+		}
+
+		if (!empty($zone_scope_sql)) {
+			$pr_where .= " AND pr.zone_id" . $zone_scope_sql;
+		}
+		if ($zone_filter_id === 0) {
+			$pr_where .= " AND (pr.zone_id IS NULL OR pr.zone_id = 0) ";
+		} elseif ($zone_filter_id > 0) {
+			$pr_where .= " AND pr.zone_id = '" . $zone_filter_id . "' ";
+		}
+
+		if ($order_status_raw !== '') {
+			if ($order_status_raw === 'delivered' || $order_status_raw === 'completed') {
+				$pr_where .= " AND LOWER(pr.status) IN ('delivered', 'completed') ";
+			} elseif ($order_status_raw === 'cancelled' || $order_status_raw === 'canceled') {
+				$pr_where .= " AND LOWER(pr.status) IN ('cancelled', 'canceled', 'rejected') ";
+			} elseif ($order_status_raw === 'received' || $order_status_raw === 'pending') {
+				$pr_where .= " AND LOWER(pr.status) IN ('received', 'pending', 'searching') ";
+			} elseif ($order_status_raw === 'processed' || $order_status_raw === 'processing') {
+				$pr_where .= " AND LOWER(pr.status) IN ('processed', 'processing', 'accepted', 'arrived') ";
+			} elseif ($order_status_raw === 'shipped') {
+				$pr_where .= " AND LOWER(pr.status) IN ('shipped', 'picked', 'started') ";
+			} elseif ($order_status_raw === 'accepted') {
+				$pr_where .= " AND LOWER(pr.status) IN ('accepted', 'arrived') ";
+			} elseif ($order_status_raw === 'picked') {
+				$pr_where .= " AND LOWER(pr.status) IN ('picked', 'started') ";
+			} elseif ($order_status_raw === 'returned') {
+				$pr_where .= " AND LOWER(pr.status) = 'returned' ";
+			} else {
+				$pr_where .= " AND LOWER(pr.status) = '" . $db->escapeString($order_status_raw) . "' ";
+			}
+		}
+
+		if ($kw_esc !== '') {
+			$pr_where .= " AND (
+				db.name LIKE '%" . $kw_esc . "%'
+				OR db.mobile LIKE '%" . $kw_esc . "%'
+				OR pr.item_type_name LIKE '%" . $kw_esc . "%'
+				OR pr.shipping_vehicle_name LIKE '%" . $kw_esc . "%'
+				OR pr.goods_type LIKE '%" . $kw_esc . "%'
+				OR pr.passenger_vehicle LIKE '%" . $kw_esc . "%'
+				OR pr.recipient_name LIKE '%" . $kw_esc . "%'
+				OR pr.service_type LIKE '%" . $kw_esc . "%'
+				OR CAST(pr.id AS CHAR) LIKE '%" . $kw_esc . "%'
+			) ";
+		}
+
+		$sql_pr = "
+			SELECT
+				pr.*,
+				db.name             AS delivery_boy_name,
+				db.mobile           AS delivery_boy_mobile,
+				db.commission       AS db_default_commission,
+				db.zone_id          AS delivery_boy_zone_id,
+				dz.name             AS delivery_boy_zone_name,
+				z.name              AS zone_name
+			FROM parcel_requests pr
+			LEFT JOIN delivery_boys db ON db.id = pr.delivery_boy_id
+			LEFT JOIN zone z ON z.id = pr.zone_id
+			LEFT JOIN zone dz ON dz.id = db.zone_id
+			" . $pr_where . "
+			ORDER BY pr.id DESC
+			LIMIT " . ($offset + $limit);
+
+		$db->sql($sql_pr);
+		$pr_res = $db->getResult();
+		if (!is_array($pr_res)) {
+			$pr_res = array();
+		}
+
+		foreach ($pr_res as $row) {
+			if (!is_array($row)) {
+				continue;
+			}
+			$svc = !empty($row['service_type']) ? strtolower(trim((string) $row['service_type'])) : 'parcel';
+			if ($svc === 'shipping') {
+				$id_badge = "<span class='label label-warning' style='margin-right:4px;'>Shipping</span>#" . (int) $row['id'];
+			} elseif ($svc === 'passenger') {
+				$id_badge = "<span class='label label-info' style='margin-right:4px;'>Ride</span>#" . (int) $row['id'];
+			} else {
+				$svc = 'parcel';
+				$id_badge = "<span class='label label-primary' style='margin-right:4px;'>Parcel</span>#" . (int) $row['id'];
+			}
+
+			$tempRow = array();
+			$tempRow['id'] = $id_badge;
+			$tempRow['delivery_boy_name'] = !empty($row['delivery_boy_name']) ? $row['delivery_boy_name'] : '-';
+			$tempRow['delivery_boy_mobile'] = !empty($row['delivery_boy_mobile']) ? $row['delivery_boy_mobile'] : '-';
+			$tempRow['zone_name'] = !empty($row['zone_name']) ? $row['zone_name'] : 'Unassigned';
+			$tempRow['delivery_boy_zone_name'] = !empty($row['delivery_boy_zone_name']) ? $row['delivery_boy_zone_name'] : '-';
+			$tempRow['order_date'] = !empty($row['created_at']) ? date('d-m-Y H:i', strtotime($row['created_at'])) : '-';
+
+			$trip_fare = isset($row['total_price']) ? (float) $row['total_price'] : 0.0;
+			$helper_fee = isset($row['helper_charge']) ? (float) $row['helper_charge'] : 0.0;
+			$plat_fee = isset($row['platform_fee']) ? (float) $row['platform_fee'] : 0.0;
+			$conv_fee = isset($row['convenience_fee']) ? (float) $row['convenience_fee'] : 0.0;
+			$gst_fee = isset($row['gst']) ? (float) $row['gst'] : 0.0;
+			$final_tot = (!empty($row['grand_total']) && (float) $row['grand_total'] > 0)
+				? (float) $row['grand_total']
+				: ($trip_fare + $helper_fee + $plat_fee + $conv_fee + $gst_fee);
+
+			$details = array();
+			$prices = array();
+			if ($svc === 'shipping') {
+				$label = !empty($row['shipping_vehicle_name']) ? $row['shipping_vehicle_name'] : 'Shipping';
+				if (!empty($row['goods_type'])) {
+					$label .= ' - ' . $row['goods_type'];
+				}
+				$details[] = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
+				$prices[] = number_format($trip_fare, 2, '.', '');
+				if ($helper_fee > 0) {
+					$details[] = 'Helper Charge';
+					$prices[] = number_format($helper_fee, 2, '.', '');
+				}
+			} elseif ($svc === 'passenger') {
+				$veh = !empty($row['passenger_vehicle']) ? ucfirst((string) $row['passenger_vehicle']) : 'Ride';
+				$details[] = htmlspecialchars($veh . ' Ride', ENT_QUOTES, 'UTF-8');
+				$prices[] = number_format($trip_fare, 2, '.', '');
+			} else {
+				$item = !empty($row['item_type_name']) ? $row['item_type_name'] : 'Parcel Delivery';
+				if (!empty($row['recipient_name'])) {
+					$item .= ' (To: ' . $row['recipient_name'] . ')';
+				}
+				$details[] = htmlspecialchars($item, ENT_QUOTES, 'UTF-8');
+				$prices[] = number_format($trip_fare, 2, '.', '');
+			}
+
+			$tempRow['product_details'] = $details;
+			$tempRow['discounted_price'] = $prices;
+
+			$dist_val = isset($row['distance_km']) ? round((float) $row['distance_km'], 2) : 0.0;
+			$tempRow['distance'] = ($dist_val > 0) ? $dist_val . ' km' : '-';
+
+			$tempRow['platform_fee'] = number_format($plat_fee, 2, '.', '');
+			$tempRow['convenience_fee'] = number_format($conv_fee, 2, '.', '');
+			$del_charge = $trip_fare + $helper_fee;
+			$tempRow['delivery_charge'] = number_format($del_charge, 2, '.', '');
+			$tempRow['final_total'] = number_format($final_tot, 2, '.', '');
+
+			$db_comm_amt = (isset($row['delivery_boy_commission']) && $row['delivery_boy_commission'] !== '' && floatval($row['delivery_boy_commission']) > 0)
+				? floatval($row['delivery_boy_commission'])
+				: ((isset($row['db_default_commission']) && floatval($row['db_default_commission']) > 0) ? floatval($row['db_default_commission']) : $global_db_comm);
+
+			$db_received = round($del_charge - $db_comm_amt, 2);
+			if ($db_received < 0) {
+				$db_received = 0.0;
+			}
+			$tempRow['commission_percent'] = '₹' . number_format($db_comm_amt, 2);
+			$tempRow['commission_amount'] = number_format($db_comm_amt, 2, '.', '');
+			$tempRow['delivery_boy_received'] = number_format($db_received, 2, '.', '');
+
+			$tempRow['payment_method'] = format_parcel_payment_mode($row);
+
+			$status_key = strtolower(trim((string) $row['status']));
+			$status_text = isset($status_labels[$status_key]) ? $status_labels[$status_key] : ucfirst($status_key);
+			$tempRow['active_status'] = $status_text;
+
+			$pm_sort = !empty($row['payment_method']) ? strtolower(trim((string) $row['payment_method'])) : ((isset($row['payment_status']) && $row['payment_status'] === 'paid') ? 'online' : 'cod');
+
+			$sortable_items[] = array(
+				'row' => $tempRow,
+				'sort_val' => $pick_sort_val($sort_key, array(
+					'id' => (int) $row['id'],
+					'order_date' => !empty($row['created_at']) ? strtotime($row['created_at']) : 0,
+					'delivery_boy_name' => strtolower($tempRow['delivery_boy_name']),
+					'delivery_boy_mobile' => $tempRow['delivery_boy_mobile'],
+					'zone_name' => strtolower($tempRow['zone_name']),
+					'delivery_boy_zone_name' => strtolower($tempRow['delivery_boy_zone_name']),
+					'delivery_charge' => $del_charge,
+					'distance' => $dist_val,
+					'final_total' => $final_tot,
+					'platform_fee' => $plat_fee,
+					'convenience_fee' => $conv_fee,
+					'payment_method' => $pm_sort,
+					'active_status' => strtolower($status_text),
+				)),
+			);
+		}
+	}
+
+	usort($sortable_items, function ($a, $b) use ($order) {
+		$va = $a['sort_val'];
+		$vb = $b['sort_val'];
+		if ($va == $vb) {
+			return 0;
+		}
+		if (is_numeric($va) && is_numeric($vb)) {
+			$cmp = ($va < $vb) ? -1 : 1;
+		} else {
+			$cmp = strcmp((string) $va, (string) $vb);
+		}
+		return ($order === 'ASC') ? $cmp : -$cmp;
+	});
+
+	$total = count($sortable_items);
+	$paged_items = array_slice($sortable_items, $offset, $limit);
+	$rows = array();
+	foreach ($paged_items as $item) {
+		$rows[] = $item['row'];
 	}
 
 	$bulkData = array();
-
-	$bulkData['total'] = count($rows);
-
+	$bulkData['total'] = $total;
 	$bulkData['rows'] = $rows;
 
 	echo json_encode($bulkData);
@@ -4153,6 +4451,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
 		'final_total' => 'o.final_total',
 		'platform_fee' => 'o.platform_fee',
 		'convenience_fee' => 'o.convenience_fee',
+		'tax_amount' => 'o.tax_amount',
 		'payment_method' => 'o.payment_method',
 		'active_status' => 'o.active_status',
 	);
@@ -4281,6 +4580,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
                 o.final_total,
                 o.platform_fee,
                 o.convenience_fee,
+                o.tax_amount,
+                o.tax_percentage,
                 o.payment_method,
                 o.active_status,
      
@@ -4475,6 +4776,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'sales_products') {
 		// overrides the platform fee reports what was actually charged.
 		$tempRow['platform_fee'] = !empty($row['platform_fee']) ? $row['platform_fee'] : '0';
 		$tempRow['convenience_fee'] = !empty($row['convenience_fee']) ? $row['convenience_fee'] : '0';
+		$tempRow['tax_amount'] = number_format(!empty($row['tax_amount']) ? floatval($row['tax_amount']) : 0, 2, '.', '');
 
 		// NOTE: payment_method is used as-is (assumed to already be
 		// stored/displayed as "Cash on Delivery" / "Online Payment").

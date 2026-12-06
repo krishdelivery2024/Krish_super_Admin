@@ -70,11 +70,13 @@
 </style>
 <?php
     if($permissions['reports']['read']==1) { 
+        $selected_db_id = isset($_GET['delivery_boy_id']) ? (int)$_GET['delivery_boy_id'] : 0;
+        $selected_service_type = isset($_GET['service_type']) ? strtolower(trim((string)$_GET['service_type'])) : '';
 ?>
     <div class="row small-spacing">
         <div class="col-xs-12">
 			<div class="box-content">
-                <h3 class="box-title">Delivery Boy Report</h3>
+                <h3 class="box-title">Delivery Boy Report <small class="text-muted">(Food, Parcel, Shipping &amp; Ride)</small></h3>
                 <form method="POST" id="filter_form_db" name="filter_form_db">
 				    <div class="row">
 					     <div class="col-md-2 form-group">
@@ -109,7 +111,8 @@
                                     $delivery_boy_list = $db->getResult();
                                     if (is_array($delivery_boy_list)) {
                                         foreach ($delivery_boy_list as $db_row) {
-                                            echo '<option value="' . intval($db_row['id']) . '">'
+                                            $sel = ($selected_db_id > 0 && (int)$db_row['id'] === $selected_db_id) ? ' selected' : '';
+                                            echo '<option value="' . intval($db_row['id']) . '"' . $sel . '>'
                                                 . htmlspecialchars($db_row['name'], ENT_QUOTES) . '</option>';
                                         }
                                     }
@@ -138,15 +141,29 @@
                             </select>
                         </div>
 
+                        <!-- Service Type filter -->
+                        <div class="col-md-2 form-group">
+                            <label for="db_service_type_filter" class="control-label">Service Type</label>
+                            <select class="form-control" id="db_service_type_filter" name="service_type">
+                                <option value="">All Services</option>
+                                <option value="food"<?php echo ($selected_service_type === 'food') ? ' selected' : ''; ?>>Food</option>
+                                <option value="parcel"<?php echo ($selected_service_type === 'parcel') ? ' selected' : ''; ?>>Parcel</option>
+                                <option value="shipping"<?php echo ($selected_service_type === 'shipping') ? ' selected' : ''; ?>>Shipping</option>
+                                <option value="passenger"<?php echo ($selected_service_type === 'passenger' || $selected_service_type === 'ride') ? ' selected' : ''; ?>>Ride</option>
+                            </select>
+                        </div>
+
                         <!-- Order Status filter -->
                         <div class="col-md-2 form-group">
                             <label for="db_status_filter" class="control-label">Order Status</label>
                             <select class="form-control" id="db_status_filter" name="order_status">
                                 <option value="">All Orders</option>
-                                <option value="delivered">Delivered</option>
-                                <option value="received">Received</option>
+                                <option value="delivered">Delivered / Completed</option>
+                                <option value="received">Received / Pending</option>
                                 <option value="processed">Processed</option>
+                                <option value="accepted">Accepted / Driver Arrived</option>
                                 <option value="shipped">Shipped</option>
+                                <option value="picked">Picked / In Progress</option>
                                 <option value="cancelled">Cancelled</option>
                                 <option value="returned">Returned</option>
                             </select>
@@ -173,7 +190,7 @@
                         data-trim-on-search="false"
                         data-filter-control="true" 
                         data-query-params="queryParams_delivery_boy"
-                        data-sort-name="id"
+                        data-sort-name="order_date"
                         data-sort-order="desc"
                         data-show-export="true"
                         data-export-types='["excel","pdf"]'
@@ -199,7 +216,7 @@
                             <th data-field="final_total" data-sortable="true" data-align="right" data-footer-formatter="dbMoneyFormatter">Final Total (&#8377;)</th>
                             <th data-field="delivery_boy_received" data-sortable="false" data-align="right" data-footer-formatter="dbMoneyFormatter">Delivery Boy Received (&#8377;)</th>
                             <th data-field="commission_amount" data-sortable="false" data-align="right" data-footer-formatter="dbMoneyFormatter">Commission (&#8377;)</th>
-                            <th data-field="payment_method" data-sortable="true">Payment Method</th>
+                            <th data-field="payment_method" data-sortable="true">Payment Mode</th>
                             <th data-field="active_status" data-sortable="true" data-formatter="statusBadgeFormatter">Order Status</th>
                         </tr>
                         </thead>
@@ -294,10 +311,10 @@
         if (!value) return '-';
         var key = String(value).toLowerCase();
         var cls = 'status-default';
-        if (key === 'pending' || key === 'received') cls = 'status-pending';
-        else if (key === 'processing' || key === 'processed' || key === 'shipped') cls = 'status-processing';
+        if (key === 'pending' || key === 'received' || key === 'searching') cls = 'status-pending';
+        else if (key === 'processing' || key === 'processed' || key === 'shipped' || key === 'accepted' || key === 'driver arrived' || key === 'arrived' || key === 'picked' || key === 'in progress' || key === 'started') cls = 'status-processing';
         else if (key === 'completed' || key === 'delivered') cls = 'status-completed';
-        else if (key === 'cancelled' || key === 'canceled' || key === 'returned') cls = 'status-cancelled';
+        else if (key === 'cancelled' || key === 'canceled' || key === 'returned' || key === 'rejected') cls = 'status-cancelled';
         return '<span class="status-badge ' + cls + '">' + value + '</span>';
     }
 

@@ -4823,6 +4823,19 @@ $is_restricted_seller_footer = ($is_seller_footer && !$is_admin_mode_footer);
             }
         });
 
+        $(document).on('change', '.variant_offer_toggle', function () {
+            var isChecked = $(this).is(':checked');
+            var row = $(this).closest('.row');
+            row.find('.variant_offer_val').val(isChecked ? '1' : '0');
+            if (isChecked) {
+                row.find('.variant_offer_field').show();
+            } else {
+                row.find('.variant_offer_field').hide();
+                row.find('.variant_offer_price_input').val('0');
+                row.find('.variant_offer_limit_input').val('0');
+            }
+        });
+
     </script>
 <?php } ?>
 
@@ -4955,20 +4968,6 @@ $is_restricted_seller_footer = ($is_seller_footer && !$is_admin_mode_footer);
         $(document).on('click', '.remove_variation', function () {
             $(this).closest('.row').remove();
         });
-
-        $(document).on('change', '.variant_offer_toggle', function () {
-            var isChecked = $(this).is(':checked');
-            var row = $(this).closest('.row');
-            row.find('.variant_offer_val').val(isChecked ? '1' : '0');
-            if (isChecked) {
-                row.find('.variant_offer_field').show();
-            } else {
-                row.find('.variant_offer_field').hide();
-                row.find('.variant_offer_price_input').val('0');
-                row.find('.variant_offer_limit_input').val('0');
-            }
-        });
-
 
         $(document).on('change', '#category_id', function () {
             //   alert("change");

@@ -43,6 +43,7 @@ include_once('includes/functions.php');
                             <th data-field="pickup_location">Pickup Details</th>
                             <th data-field="drop_location">Drop Details</th>
                             <th data-field="driver_name">Assigned Driver</th>
+                            <th data-field="payment_method" data-sortable="true">Payment Mode</th>
                             <th data-field="payment_status">Payment</th>
                             <th data-field="status">Status</th>
                             <th data-field="created_at" data-sortable="true">Date</th>

@@ -189,6 +189,121 @@ $boys_offline_kpi = isset($res_db_kpi[0]['offline_boys_kpi']) ? (int)$res_db_kpi
 .row.storeswitch {
     display: none;
 }
+.dashboard-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 12px;
+    margin-left: 0;
+    margin-right: 0;
+    margin-bottom: 20px;
+}
+.dashboard-kpi-grid::before,
+.dashboard-kpi-grid::after {
+    content: none !important;
+    display: none !important;
+}
+.dashboard-kpi-grid.seller-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 767px) {
+    .dashboard-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .dashboard-kpi-grid.seller-kpi-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.dashboard-kpi-grid .kpi-card-item {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    height: 100%;
+}
+.dashboard-kpi-grid .kpi-card-item > a {
+    display: block;
+    height: 100%;
+    text-decoration: none;
+}
+.dashboard-kpi-grid .kpi-card-box {
+    height: 100%;
+    min-height: 104px;
+    margin-bottom: 0 !important;
+    padding: 14px 14px !important;
+    border-radius: 10px;
+    color: #ffffff !important;
+    display: flex;
+    align-items: stretch;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.10);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.dashboard-kpi-grid .kpi-card-box:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16);
+}
+.dashboard-kpi-grid .kpi-card-box .statistics-box.with-icon {
+    width: 100%;
+    padding: 0 !important;
+    min-height: 0 !important;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+        "count icon"
+        "label label";
+    column-gap: 8px;
+    row-gap: 8px;
+    align-items: center;
+    text-align: left !important;
+}
+.dashboard-kpi-grid .kpi-card-box .statistics-box .ico {
+    grid-area: icon;
+    position: static !important;
+    width: 36px !important;
+    height: 36px !important;
+    line-height: 36px !important;
+    font-size: 18px !important;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.18);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 !important;
+    color: #ffffff !important;
+    flex-shrink: 0;
+}
+.dashboard-kpi-grid .kpi-card-box .statistics-box .counter {
+    grid-area: count;
+    color: #ffffff !important;
+    font-size: 26px !important;
+    font-weight: 700;
+    line-height: 1.1;
+    margin: 0 !important;
+}
+.dashboard-kpi-grid .kpi-card-box .statistics-box .text {
+    grid-area: label;
+    align-self: end;
+    color: rgba(255, 255, 255, 0.96) !important;
+    font-size: 13px !important;
+    line-height: 1.3;
+    margin: 0 !important;
+    font-weight: 600;
+    width: 100%;
+}
+.dashboard-kpi-grid .kpi-card-box .statistics-box .text small {
+    color: rgba(255, 255, 255, 0.85) !important;
+    font-size: 11px !important;
+    font-weight: 400;
+    margin-top: 2px !important;
+}
+.kpi-bg-orders    { background: linear-gradient(135deg, #3949ab, #5c6bc0) !important; }
+.kpi-bg-food      { background: linear-gradient(135deg, #e65100, #fb8c00) !important; }
+.kpi-bg-products  { background: linear-gradient(135deg, #1b8e3e, #2eb85c) !important; }
+.kpi-bg-customers { background: linear-gradient(135deg, #6a1b9a, #8e24aa) !important; }
+.kpi-bg-parcel    { background: linear-gradient(135deg, #00838f, #00acc1) !important; }
+.kpi-bg-shipping  { background: linear-gradient(135deg, #0277bd, #039be5) !important; }
+.kpi-bg-rides     { background: linear-gradient(135deg, #c62828, #e53935) !important; }
 </style>
 
 <div class="row storeswitch">
@@ -219,36 +334,36 @@ $boys_offline_kpi = isset($res_db_kpi[0]['offline_boys_kpi']) ? (int)$res_db_kpi
 			</div>
 		</div>
 		<?php } ?>
-		<div class="row small-spacing" style="display:flex;flex-wrap:wrap;">
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-				<a href="orders.php"><div class="box-content">
+		<div class="row small-spacing dashboard-kpi-grid<?=($_SESSION['role'] == 'seller' ? ' seller-kpi-grid' : '')?>">
+			<div class="kpi-card-item">
+				<a href="orders.php"><div class="box-content kpi-card-box kpi-bg-orders">
 					<div class="statistics-box with-icon">
-						<i class="ico ti-notepad text-inverse"></i>
-						<h2 class="counter text-inverse"><?=$orders_today_kpi;?></h2>
-						<p class="text">Today's Orders<small class="text-muted" style="display:block;font-size:11px;margin-top:2px;">Total: <?=$orders_total_kpi;?></small></p>
+						<i class="ico ti-notepad"></i>
+						<h2 class="counter"><?=$orders_today_kpi;?></h2>
+						<p class="text">Orders<small style="display:block;font-size:11px;margin-top:2px;">Total: <?=$orders_total_kpi;?></small></p>
 					</div>
 					<!-- .statistics-box .with-icon -->
 				</div></a>
 				<!-- /.box-content -->
 			</div>
 			<?php if($_SESSION['role'] != 'seller'){ ?>
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-				<a href="orders.php"><div class="box-content">
+			<div class="kpi-card-item">
+				<a href="orders.php"><div class="box-content kpi-card-box kpi-bg-food">
 					<div class="statistics-box with-icon">
-						<i class="ico ti-shopping-cart text-inverse"></i>
-						<h2 class="counter text-inverse"><?=$food_today_kpi;?></h2>
-						<p class="text">Today's Food Orders<small class="text-muted" style="display:block;font-size:11px;margin-top:2px;">Total: <?=$food_total_kpi;?></small></p>
+						<i class="ico ti-shopping-cart"></i>
+						<h2 class="counter"><?=$food_today_kpi;?></h2>
+						<p class="text">Food Orders<small style="display:block;font-size:11px;margin-top:2px;">Total: <?=$food_total_kpi;?></small></p>
 					</div>
 					<!-- .statistics-box .with-icon -->
 				</div></a>
 				<!-- /.box-content -->
 			</div>
 			<?php } ?>
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-				<a href="products.php"><div class="box-content">
+			<div class="kpi-card-item">
+				<a href="products.php"><div class="box-content kpi-card-box kpi-bg-products">
 					<div class="statistics-box with-icon">
-						<i class="ico ti-dropbox text-success"></i>
-						<h2 class="counter text-success"><?=$products_kpi;?></h2>
+						<i class="ico ti-dropbox"></i>
+						<h2 class="counter"><?=$products_kpi;?></h2>
 						<p class="text">Products</p>
 					</div>
 					<!-- .statistics-box .with-icon -->
@@ -256,52 +371,50 @@ $boys_offline_kpi = isset($res_db_kpi[0]['offline_boys_kpi']) ? (int)$res_db_kpi
 				<!-- /.box-content -->
 			</div>
 			<?php if($_SESSION['role'] != 'seller'){ ?>
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-
-				<a href="customers.php"><div class="box-content">
+			<div class="kpi-card-item">
+				<a href="customers.php"><div class="box-content kpi-card-box kpi-bg-customers">
 					<div class="statistics-box with-icon">
-						<i class="ico ti-user text-primary"></i>
-						<h2 class="counter text-primary"><?=$customers_kpi;?></h2>
+						<i class="ico ti-user"></i>
+						<h2 class="counter"><?=$customers_kpi;?></h2>
 						<p class="text">Customers</p>
 					</div>
 					<!-- .statistics-box .with-icon -->
 				</div></a>
 				<!-- /.box-content -->
 			</div>
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-				<a href="parcel-requests.php"><div class="box-content">
+			<div class="kpi-card-item">
+				<a href="parcel-requests.php"><div class="box-content kpi-card-box kpi-bg-parcel">
 					<div class="statistics-box with-icon">
-						<i class="ico ti-package text-warning"></i>
-						<h2 class="counter text-warning"><?=$parcel_today_kpi;?></h2>
-						<p class="text">Today's Parcel Orders<small class="text-muted" style="display:block;font-size:11px;margin-top:2px;">Total: <?=$parcel_total_kpi;?></small></p>
+						<i class="ico ti-package"></i>
+						<h2 class="counter"><?=$parcel_today_kpi;?></h2>
+						<p class="text">Parcel Orders<small style="display:block;font-size:11px;margin-top:2px;">Total: <?=$parcel_total_kpi;?></small></p>
 					</div>
 					<!-- .statistics-box .with-icon -->
 				</div></a>
 				<!-- /.box-content -->
 			</div>
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-				<a href="shipping-requests.php"><div class="box-content">
+			<div class="kpi-card-item">
+				<a href="shipping-requests.php"><div class="box-content kpi-card-box kpi-bg-shipping">
 					<div class="statistics-box with-icon">
-						<i class="ico fa fa-truck text-info"></i>
-						<h2 class="counter text-info"><?=$shipping_today_kpi;?></h2>
-						<p class="text">Today's Shipping Orders<small class="text-muted" style="display:block;font-size:11px;margin-top:2px;">Total: <?=$shipping_total_kpi;?></small></p>
+						<i class="ico fa fa-truck"></i>
+						<h2 class="counter"><?=$shipping_today_kpi;?></h2>
+						<p class="text">Shipping Orders<small style="display:block;font-size:11px;margin-top:2px;">Total: <?=$shipping_total_kpi;?></small></p>
 					</div>
 					<!-- .statistics-box .with-icon -->
 				</div></a>
 				<!-- /.box-content -->
 			</div>
-			<div class="col-xs-6" style="flex:1 1 0;min-width:190px;">
-				<a href="passenger-rides.php"><div class="box-content">
+			<div class="kpi-card-item">
+				<a href="passenger-rides.php"><div class="box-content kpi-card-box kpi-bg-rides">
 					<div class="statistics-box with-icon">
-						<i class="ico fa fa-car text-danger"></i>
-						<h2 class="counter text-danger"><?=$passenger_today_kpi;?></h2>
-						<p class="text">Today's Passenger Rides<small class="text-muted" style="display:block;font-size:11px;margin-top:2px;">Total: <?=$passenger_total_kpi;?></small></p>
+						<i class="ico fa fa-car"></i>
+						<h2 class="counter"><?=$passenger_today_kpi;?></h2>
+						<p class="text">Passenger Rides<small style="display:block;font-size:11px;margin-top:2px;">Total: <?=$passenger_total_kpi;?></small></p>
 					</div>
 					<!-- .statistics-box .with-icon -->
 				</div></a>
 				<!-- /.box-content -->
 			</div>
-			<!-- /.col-lg-3 col-xs-12 -->
 			<?php } ?>
 		</div>
 		<!-- /.row small-spacing (KPI Cards) -->

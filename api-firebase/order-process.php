@@ -128,8 +128,9 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 	log_order_debug("Start processing place_order request for user: " . $_POST['user_id']);
 
-	if (!empty($user_id)) {
-		$function->update_user_device_info($user_id, $db);
+	$device_user_id = (int) $function->xss_clean($_POST['user_id']);
+	if ($device_user_id > 0) {
+		$function->update_user_device_info($device_user_id, $db);
 	}
 
 	// If webhook or previous request already placed this order, return existing order_id to prevent duplicates
@@ -254,41 +255,42 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		}
 	}
 
-	$mobile = $db->escapeString($function->xss_clean($_POST['mobile']));
-	$alternate_mobile = (isset($_POST['alternate_mobile'])) ? $db->escapeString($function->xss_clean($_POST['alternate_mobile'])) : '';
-	if (empty($alternate_mobile) && !empty($user_id)) {
+	$mobile_raw = isset($_POST['mobile']) ? (string) $function->xss_clean($_POST['mobile']) : '';
+	$alternate_mobile_raw = (isset($_POST['alternate_mobile'])) ? (string) $function->xss_clean($_POST['alternate_mobile']) : '';
+	if (empty($alternate_mobile_raw) && !empty($user_id)) {
 		$db->sql("SELECT alternate_mobile FROM user_address WHERE user_id = '$user_id' AND alternate_mobile != '' ORDER BY is_default DESC LIMIT 1");
 		$alt_res = $db->getResult();
 		if (!empty($alt_res) && !empty($alt_res[0]['alternate_mobile'])) {
-			$alternate_mobile = $alt_res[0]['alternate_mobile'];
+			$alternate_mobile_raw = (string) $alt_res[0]['alternate_mobile'];
 		}
 	}
-	$name = $db->escapeString($function->xss_clean($_POST['name']));
-	$email = $db->escapeString($function->xss_clean($_POST['email']));
-	$store_id = (isset($_POST['store_id']) && is_numeric($_POST['store_id'])) ? $db->escapeString($function->xss_clean($_POST['store_id'])) : 0;
-	$wallet_balance = (isset($_POST['wallet_balance']) && is_numeric($_POST['wallet_balance'])) ? $db->escapeString($function->xss_clean($_POST['wallet_balance'])) : 0;
+	$name_raw = isset($_POST['name']) ? (string) $function->xss_clean($_POST['name']) : '';
+	$email_raw = isset($_POST['email']) ? (string) $function->xss_clean($_POST['email']) : '';
+	$store_id = (isset($_POST['store_id']) && is_numeric($_POST['store_id'])) ? (int) $function->xss_clean($_POST['store_id']) : 0;
+	$wallet_balance = (isset($_POST['wallet_balance']) && is_numeric($_POST['wallet_balance'])) ? (float) $function->xss_clean($_POST['wallet_balance']) : 0;
 	$wallet_used = (isset($_POST['wallet_used']) && $function->xss_clean($_POST['wallet_used']) == 'true') ? 'true' : 'false';
-	$total = $db->escapeString($function->xss_clean($_POST['total']));
-	$delivery_method = $db->escapeString($function->xss_clean($_POST['delivery_method']));
-	$delivery_charge = $db->escapeString($function->xss_clean($_POST['delivery_charge']));
-	$discount = (isset($_POST['discount'])) ? $db->escapeString($function->xss_clean($_POST['discount'])) : 0;
+	$total = (isset($_POST['total']) && is_numeric($_POST['total'])) ? (float) $function->xss_clean($_POST['total']) : 0;
+	$delivery_method_raw = isset($_POST['delivery_method']) ? (string) $function->xss_clean($_POST['delivery_method']) : '';
+	$delivery_method = $db->escapeString($delivery_method_raw);
+	$delivery_charge = (isset($_POST['delivery_charge']) && is_numeric($_POST['delivery_charge'])) ? (float) $function->xss_clean($_POST['delivery_charge']) : 0;
+	$discount = (isset($_POST['discount']) && is_numeric($_POST['discount'])) ? (float) $function->xss_clean($_POST['discount']) : 0;
 	//$tax_percentage = (isset($_POST['tax_percentage']) && is_numeric($_POST['tax_percentage']))?$db->escapeString($function->xss_clean($_POST['tax_percentage'])):'';
-	$tax_amount = (isset($_POST['tax_amount']) && is_numeric($_POST['tax_amount'])) ? $db->escapeString($function->xss_clean($_POST['tax_amount'])) : '';
-	$wallet_balance = (isset($_POST['wallet_balance']) && is_numeric($_POST['wallet_balance'])) ? $db->escapeString($function->xss_clean($_POST['wallet_balance'])) : 0;
-	$payment_method = $db->escapeString($function->xss_clean($_POST['payment_method']));
-	$address = $db->escapeString($function->xss_clean($_POST['address']));
-	$delivery_city = (isset($_POST['delivery_city']) && is_numeric($_POST['delivery_city'])) ? $db->escapeString($function->xss_clean($_POST['delivery_city'])) : '';
-	$delivery_state = $db->escapeString($function->xss_clean($_POST['delivery_state']));
-	$delivery_zone = (isset($_POST['delivery_zone']) && is_numeric($_POST['delivery_zone'])) ? $db->escapeString($function->xss_clean($_POST['delivery_zone'])) : 0;
-	$gst_no = (isset($_POST['gst_no'])) ? $db->escapeString($function->xss_clean($_POST['gst_no'])) : "";
-	$delivery_time = (isset($_POST['delivery_time'])) ? $db->escapeString($function->xss_clean($_POST['delivery_time'])) : "";
-	$latitude = $db->escapeString($function->xss_clean($_POST['latitude']));
-	$longitude = $db->escapeString($function->xss_clean($_POST['longitude']));
-	$promo_code = (isset($_POST['promo_code']) && !empty($_POST['promo_code'])) ? $db->escapeString($function->xss_clean($_POST['promo_code'])) : "-";
-	$promo_discount = (isset($_POST['promo_discount']) && !empty($_POST['promo_discount'])) ? $db->escapeString($function->xss_clean($_POST['promo_discount'])) : 0;
+	$tax_amount = (isset($_POST['tax_amount']) && is_numeric($_POST['tax_amount'])) ? (float) $function->xss_clean($_POST['tax_amount']) : 0;
+	$payment_method_raw = isset($_POST['payment_method']) ? (string) $function->xss_clean($_POST['payment_method']) : '';
+	$payment_method = $db->escapeString($payment_method_raw);
+	$address_raw = isset($_POST['address']) ? (string) $function->xss_clean($_POST['address']) : '';
+	$delivery_city = (isset($_POST['delivery_city']) && is_numeric($_POST['delivery_city'])) ? (int) $function->xss_clean($_POST['delivery_city']) : 0;
+	$delivery_state = (isset($_POST['delivery_state']) && is_numeric($_POST['delivery_state'])) ? (int) $function->xss_clean($_POST['delivery_state']) : 0;
+	$delivery_zone = (isset($_POST['delivery_zone']) && is_numeric($_POST['delivery_zone'])) ? (int) $function->xss_clean($_POST['delivery_zone']) : 0;
+	$gst_no_raw = (isset($_POST['gst_no'])) ? (string) $function->xss_clean($_POST['gst_no']) : "";
+	$delivery_time_raw = (isset($_POST['delivery_time'])) ? (string) $function->xss_clean($_POST['delivery_time']) : "";
+	$latitude = isset($_POST['latitude']) ? $db->escapeString($function->xss_clean($_POST['latitude'])) : '';
+	$longitude = isset($_POST['longitude']) ? $db->escapeString($function->xss_clean($_POST['longitude'])) : '';
+	$promo_code_raw = (isset($_POST['promo_code']) && !empty($_POST['promo_code'])) ? (string) $function->xss_clean($_POST['promo_code']) : "-";
+	$promo_discount = (isset($_POST['promo_discount']) && is_numeric($_POST['promo_discount'])) ? (float) $function->xss_clean($_POST['promo_discount']) : 0;
 	$status[] = array('received', date("d-m-Y h:i:sa"));
 	$quantity_arr = json_decode($function->xss_clean($_POST['quantity']), 1);
-	$notes = (isset($_POST['notes'])) ? $db->escapeString($_POST['notes']) : "";
+	$notes_raw = (isset($_POST['notes'])) ? (string) $_POST['notes'] : "";
 
 	// Zone-wise service validation: delivery is only possible when the delivery address
 	// falls inside one of the active zones and matches the seller's service zone.
@@ -581,15 +583,15 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		" stores zone fees (platform " . $order_platform_fee .
 		", convenience " . $order_convenience_fee . "). App final_total kept: " . $final_total);
 
-	$data = array(
+	$data = prepare_order_insert_data(array(
 		'user_id' => $user_id,
 		'seller_id' => $seller_id,
 		'store_id' => $store_id,
-		'mobile' => $mobile,
-		'alternate_mobile' => $alternate_mobile,
-		'name' => $name,
-		'email' => $email,
-		'delivery_method' => $delivery_method,
+		'mobile' => $mobile_raw,
+		'alternate_mobile' => $alternate_mobile_raw,
+		'name' => $name_raw,
+		'email' => $email_raw,
+		'delivery_method' => $delivery_method_raw,
 		'delivery_charge' => $delivery_charge,
 		'platform_fee' => $order_platform_fee,
 		'convenience_fee' => $order_convenience_fee,
@@ -600,25 +602,25 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		//'tax_percentage' => $tax_percentage,
 		'tax_amount' => $tax_amount,
 		'final_total' => $final_total,
-		'payment_method' => $payment_method,
+		'payment_method' => $payment_method_raw,
 		'payment_status' => 1,
-		'address' => $address,
+		'address' => $address_raw,
 		'delivery_city' => $delivery_city,
 		'delivery_state' => $delivery_state,
 		'delivery_zone' => $delivery_zone,
-		'zone_id' => $order_zone_id,
-		'gst_no' => $gst_no,
-		'delivery_time' => $delivery_time,
-		'status' => $db->escapeString(json_encode($status)),
+		'zone_id' => ($order_zone_id !== null) ? (int) $order_zone_id : 0,
+		'gst_no' => $gst_no_raw,
+		'delivery_time' => $delivery_time_raw,
+		'status' => json_encode($status),
 		'latitude' => $latitude,
 		'longitude' => $longitude,
-		'promo_code' => $promo_code,
+		'promo_code' => $promo_code_raw,
 		'promo_discount' => $promo_discount,
 		'discount' => $discount,
-		'notes' => $notes,
+		'notes' => $notes_raw,
 		'active_status' => 'received',
 		'date_added' => date("Y-m-d H:i:s")
-	);
+	), $db);
 	$db->insert('orders', $data);
 	$order_res = $db->getResult();
 	$order_id = !empty($order_res) ? $order_res[0] : 0;
@@ -682,7 +684,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 		$type = $item_details[$i]['type'];
 		$total_stock = $item_details[$i]['stock'];
-		$quantity = $quantity_arr[$i];
+		$quantity = isset($quantity_arr[$i]) ? (int) $quantity_arr[$i] : 1;
 
 		if ($is_offer == 1 && $offer_price > 0) {
 			$unit_price_used = $offer_price;
@@ -691,26 +693,26 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 		}
 		$sub_total = $unit_price_used * $quantity;
 
-		$data = array(
+		$data = prepare_order_item_insert_data(array(
 			'user_id' => $user_id,
-			'order_id' => $db->escapeString($order_id),
-			'product_variant_id' => $db->escapeString($product_variant_id),
-			'product_name' => isset($item_details[$i]['name']) ? $db->escapeString($item_details[$i]['name']) : '',
-			'measurement' => isset($item_details[$i]['measurement']) ? $db->escapeString($item_details[$i]['measurement']) : '',
-			'unit' => isset($item_details[$i]['measurement_unit_name']) ? $db->escapeString($item_details[$i]['measurement_unit_name']) : '',
-			'quantity' => $db->escapeString($quantity),
-			'price' => $db->escapeString($price),
-			'discounted_price' => ($is_offer == 1 && $offer_price > 0) ? $db->escapeString($offer_price) : $db->escapeString($discounted_price),
-			'vendor_price' => $db->escapeString($vendor_price),
+			'order_id' => $order_id,
+			'product_variant_id' => $product_variant_id,
+			'product_name' => isset($item_details[$i]['name']) ? $item_details[$i]['name'] : '',
+			'measurement' => isset($item_details[$i]['measurement']) ? $item_details[$i]['measurement'] : '',
+			'unit' => isset($item_details[$i]['measurement_unit_name']) ? $item_details[$i]['measurement_unit_name'] : '',
+			'quantity' => $quantity,
+			'price' => $price,
+			'discounted_price' => ($is_offer == 1 && $offer_price > 0) ? $offer_price : $discounted_price,
+			'vendor_price' => $vendor_price,
 			'discount' => $discount,
 			'sgst' => $sgstp,
 			'cgst' => $cgstp,
 			'igst' => $igstp,
-			'sub_total' => $db->escapeString($sub_total),
-			'status' => $db->escapeString(json_encode($status)),
+			'sub_total' => $sub_total,
+			'status' => json_encode($status),
 			'active_status' => 'received'
 
-		);
+		), $db);
 		$db->insert('order_items', $data);
 		$res = $db->getResult();
 
@@ -740,7 +742,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 					$db->sql($sql);
 				}
 			}
-			if ($variant_qty[0]['stock'] <= 0) {
+			if (!empty($variant_qty) && $variant_qty[0]['stock'] <= 0) {
 				$data = array(
 					"serve_for" => "Sold Out",
 				);
@@ -780,7 +782,7 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 				}
 			}
 
-			if ($res_stck[0]['stock'] <= 0) {
+			if (!empty($res_stck) && $res_stck[0]['stock'] <= 0) {
 				$sql = "update product_variant set serve_for='Sold Out' where product_id=" . $product_id;
 				$db->sql($sql);
 			}

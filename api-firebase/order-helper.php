@@ -50,6 +50,176 @@ if (!function_exists('init_razorpay_orders_table')) {
     }
 }
 
+if (!function_exists('get_table_string_constraints')) {
+    /**
+     * Inspect varchar lengths and utf8mb4 support for a table once per request,
+     * falling back to conservative schema defaults if metadata cannot be read.
+     */
+    function get_table_string_constraints($table, $db, $default_limits = array())
+    {
+        static $cache = array();
+        if (isset($cache[$table])) {
+            return $cache[$table];
+        }
+
+        $limits = $default_limits;
+        $needs_3byte_utf8 = array();
+        foreach ($default_limits as $col => $_) {
+            $needs_3byte_utf8[$col] = true;
+        }
+
+        $safe_table = preg_replace('/[^a-zA-Z0-9_]/', '', (string) $table);
+        if ($safe_table !== '') {
+            $db->sql("SHOW FULL COLUMNS FROM `$safe_table`");
+            $cols = $db->getResult();
+            if (is_array($cols) && !empty($cols)) {
+                foreach ($cols as $col_info) {
+                    if (!isset($col_info['Field'])) {
+                        continue;
+                    }
+                    $field = $col_info['Field'];
+                    $type = isset($col_info['Type']) ? strtolower((string) $col_info['Type']) : '';
+                    if (preg_match('/^varchar\((\d+)\)/', $type, $m)) {
+                        $limits[$field] = (int) $m[1];
+                    }
+                    $collation = isset($col_info['Collation']) ? strtolower((string) $col_info['Collation']) : '';
+                    if ($collation !== '') {
+                        $needs_3byte_utf8[$field] = (strpos($collation, 'utf8mb4') !== 0);
+                    }
+                }
+            }
+        }
+
+        $cache[$table] = array(
+            'limits' => $limits,
+            'needs_3byte_utf8' => $needs_3byte_utf8,
+        );
+        return $cache[$table];
+    }
+}
+
+if (!function_exists('normalize_order_mobile')) {
+    function normalize_order_mobile($mobile, $max_len = 10)
+    {
+        $val = trim((string) $mobile);
+        if ($max_len > 0 && mb_strlen($val, 'UTF-8') > $max_len) {
+            $digits = preg_replace('/\D+/', '', $val);
+            if ($digits !== '') {
+                $val = (strlen($digits) > $max_len) ? substr($digits, -$max_len) : $digits;
+            } else {
+                $val = mb_substr($val, 0, $max_len, 'UTF-8');
+            }
+        }
+        return $val;
+    }
+}
+
+if (!function_exists('sanitize_db_string_value')) {
+    function sanitize_db_string_value($value, $max_len, $strip_4byte, $db)
+    {
+        $str = trim((string) ($value ?? ''));
+        if ($strip_4byte && $str !== '') {
+            $stripped = @preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $str);
+            if ($stripped !== null) {
+                $str = $stripped;
+            }
+        }
+        if ($max_len > 0 && mb_strlen($str, 'UTF-8') > $max_len) {
+            $str = mb_substr($str, 0, $max_len, 'UTF-8');
+        }
+        return $db->escapeString($str);
+    }
+}
+
+if (!function_exists('prepare_order_insert_data')) {
+    /**
+     * Normalize, cast, truncate, and escape raw order row fields so strict MySQL
+     * mode never rejects valid customer orders on column length, empty ints, or utf8mb3.
+     */
+    function prepare_order_insert_data(array $raw_data, $db)
+    {
+        $defaults = array(
+            'mobile' => 10,
+            'alternate_mobile' => 20,
+            'name' => 55,
+            'email' => 55,
+            'payment_method' => 16,
+            'delivery_method' => 255,
+            'gst_no' => 300,
+            'delivery_time' => 128,
+            'latitude' => 256,
+            'longitude' => 256,
+            'promo_code' => 28,
+            'status' => 1024,
+            'active_status' => 16,
+            'address' => 65535,
+            'notes' => 65535,
+        );
+        $schema = get_table_string_constraints('orders', $db, $defaults);
+        $limits = $schema['limits'];
+        $needs_3byte = $schema['needs_3byte_utf8'];
+
+        $int_cols = array('user_id', 'seller_id', 'store_id', 'payment_status', 'delivery_city', 'delivery_state', 'delivery_zone', 'zone_id');
+        $float_cols = array('delivery_charge', 'platform_fee', 'convenience_fee', 'seller_commission', 'delivery_boy_commission', 'wallet_balance', 'total', 'tax_amount', 'final_total', 'promo_discount', 'discount');
+
+        $clean = array();
+        foreach ($raw_data as $key => $val) {
+            if (in_array($key, $int_cols, true)) {
+                $clean[$key] = is_numeric($val) ? (int) $val : 0;
+            } elseif (in_array($key, $float_cols, true)) {
+                $clean[$key] = is_numeric($val) ? (float) $val : 0.0;
+            } elseif ($key === 'mobile') {
+                $max_len = isset($limits['mobile']) ? (int) $limits['mobile'] : 10;
+                $normalized = normalize_order_mobile($val, $max_len);
+                $strip = isset($needs_3byte['mobile']) ? $needs_3byte['mobile'] : true;
+                $clean[$key] = sanitize_db_string_value($normalized, $max_len, $strip, $db);
+            } else {
+                $max_len = isset($limits[$key]) ? (int) $limits[$key] : 0;
+                $strip = isset($needs_3byte[$key]) ? $needs_3byte[$key] : true;
+                $clean[$key] = sanitize_db_string_value($val, $max_len, $strip, $db);
+            }
+        }
+        return $clean;
+    }
+}
+
+if (!function_exists('prepare_order_item_insert_data')) {
+    function prepare_order_item_insert_data(array $raw_data, $db)
+    {
+        $defaults = array(
+            'product_name' => 256,
+            'measurement' => 64,
+            'unit' => 32,
+            'vendor_price' => 55,
+            'sgst' => 10,
+            'cgst' => 10,
+            'igst' => 10,
+            'status' => 1024,
+            'active_status' => 16,
+        );
+        $schema = get_table_string_constraints('order_items', $db, $defaults);
+        $limits = $schema['limits'];
+        $needs_3byte = $schema['needs_3byte_utf8'];
+
+        $int_cols = array('user_id', 'order_id', 'product_variant_id', 'quantity');
+        $float_cols = array('price', 'discounted_price', 'discount', 'sub_total');
+
+        $clean = array();
+        foreach ($raw_data as $key => $val) {
+            if (in_array($key, $int_cols, true)) {
+                $clean[$key] = is_numeric($val) ? (int) $val : 0;
+            } elseif (in_array($key, $float_cols, true)) {
+                $clean[$key] = is_numeric($val) ? (float) $val : 0.0;
+            } else {
+                $max_len = isset($limits[$key]) ? (int) $limits[$key] : 0;
+                $strip = isset($needs_3byte[$key]) ? $needs_3byte[$key] : true;
+                $clean[$key] = sanitize_db_string_value($val, $max_len, $strip, $db);
+            }
+        }
+        return $clean;
+    }
+}
+
 if (!function_exists('execute_order_placement')) {
     /**
      * Executes order placement given a standardized parameters array.
@@ -82,38 +252,38 @@ if (!function_exists('execute_order_placement')) {
             }
         }
 
-        $user_id = isset($params['user_id']) ? $db->escapeString($function->xss_clean($params['user_id'])) : 0;
-        $seller_id = isset($params['seller_id']) ? $db->escapeString($function->xss_clean($params['seller_id'])) : 0;
-        $mobile = isset($params['mobile']) ? $db->escapeString($function->xss_clean($params['mobile'])) : '';
-        $name = isset($params['name']) ? $db->escapeString($function->xss_clean($params['name'])) : '';
-        $email = isset($params['email']) ? $db->escapeString($function->xss_clean($params['email'])) : '';
+        $user_id = isset($params['user_id']) ? (int) $function->xss_clean($params['user_id']) : 0;
+        $seller_id = isset($params['seller_id']) ? (int) $function->xss_clean($params['seller_id']) : 0;
+        $mobile_raw = isset($params['mobile']) ? (string) $function->xss_clean($params['mobile']) : '';
+        $name_raw = isset($params['name']) ? (string) $function->xss_clean($params['name']) : '';
+        $email_raw = isset($params['email']) ? (string) $function->xss_clean($params['email']) : '';
 
         // Alternate mobile
-        $alternate_mobile = isset($params['alternate_mobile']) ? $db->escapeString($function->xss_clean($params['alternate_mobile'])) : '';
-        if (empty($alternate_mobile) && !empty($user_id)) {
+        $alternate_mobile_raw = isset($params['alternate_mobile']) ? (string) $function->xss_clean($params['alternate_mobile']) : '';
+        if (empty($alternate_mobile_raw) && !empty($user_id)) {
             $db->sql("SELECT alternate_mobile FROM user_address WHERE user_id = '$user_id' AND alternate_mobile != '' ORDER BY is_default DESC LIMIT 1");
             $alt_res = $db->getResult();
             if (!empty($alt_res) && !empty($alt_res[0]['alternate_mobile'])) {
-                $alternate_mobile = $alt_res[0]['alternate_mobile'];
+                $alternate_mobile_raw = (string) $alt_res[0]['alternate_mobile'];
             }
         }
 
         // Fill user details from users table if empty (e.g. from webhook recovery)
-        if ((empty($name) || empty($mobile)) && !empty($user_id)) {
+        if ((empty($name_raw) || empty($mobile_raw)) && !empty($user_id)) {
             $db->sql("SELECT name, mobile, email FROM users WHERE id = '$user_id' LIMIT 1");
             $u_res = $db->getResult();
             if (!empty($u_res)) {
-                if (empty($name))
-                    $name = $u_res[0]['name'];
-                if (empty($mobile))
-                    $mobile = $u_res[0]['mobile'];
-                if (empty($email))
-                    $email = $u_res[0]['email'];
+                if (empty($name_raw))
+                    $name_raw = (string) $u_res[0]['name'];
+                if (empty($mobile_raw))
+                    $mobile_raw = (string) $u_res[0]['mobile'];
+                if (empty($email_raw))
+                    $email_raw = (string) $u_res[0]['email'];
             }
         }
 
-        $store_id = (isset($params['store_id']) && is_numeric($params['store_id'])) ? $db->escapeString($function->xss_clean($params['store_id'])) : 0;
-        $wallet_balance = (isset($params['wallet_balance']) && is_numeric($params['wallet_balance'])) ? $db->escapeString($function->xss_clean($params['wallet_balance'])) : 0;
+        $store_id = (isset($params['store_id']) && is_numeric($params['store_id'])) ? (int) $function->xss_clean($params['store_id']) : 0;
+        $wallet_balance = (isset($params['wallet_balance']) && is_numeric($params['wallet_balance'])) ? (float) $function->xss_clean($params['wallet_balance']) : 0;
         $wallet_used = (isset($params['wallet_used']) && $params['wallet_used'] == 'true') ? 'true' : 'false';
 
         // Parse items
@@ -138,35 +308,36 @@ if (!function_exists('execute_order_placement')) {
             $quantity_arr = json_decode($function->xss_clean($qty_raw), true);
         }
 
-        $total = isset($params['total']) ? $db->escapeString($function->xss_clean($params['total'])) : 0;
-        $delivery_method = isset($params['delivery_method']) ? $db->escapeString($function->xss_clean($params['delivery_method'])) : '';
-        $delivery_charge = isset($params['delivery_charge']) ? $db->escapeString($function->xss_clean($params['delivery_charge'])) : 0;
-        $discount = isset($params['discount']) ? $db->escapeString($function->xss_clean($params['discount'])) : 0;
-        $tax_amount = (isset($params['tax_amount']) && is_numeric($params['tax_amount'])) ? $db->escapeString($function->xss_clean($params['tax_amount'])) : 0;
-        $final_total = isset($params['final_total']) ? $db->escapeString($function->xss_clean($params['final_total'])) : 0;
-        $payment_method = isset($params['payment_method']) ? $db->escapeString($function->xss_clean($params['payment_method'])) : 'Online Payment';
-        $address = isset($params['address']) ? $db->escapeString($function->xss_clean($params['address'])) : '';
-        $delivery_city = (isset($params['delivery_city']) && is_numeric($params['delivery_city'])) ? $db->escapeString($function->xss_clean($params['delivery_city'])) : 0;
-        $delivery_state = isset($params['delivery_state']) ? $db->escapeString($function->xss_clean($params['delivery_state'])) : '';
-        $delivery_zone = (isset($params['delivery_zone']) && is_numeric($params['delivery_zone'])) ? $db->escapeString($function->xss_clean($params['delivery_zone'])) : 0;
-        $gst_no = isset($params['gst_no']) ? $db->escapeString($function->xss_clean($params['gst_no'])) : '';
-        $delivery_time = isset($params['delivery_time']) ? $db->escapeString($function->xss_clean($params['delivery_time'])) : '';
+        $total = (isset($params['total']) && is_numeric($params['total'])) ? (float) $function->xss_clean($params['total']) : 0;
+        $delivery_method_raw = isset($params['delivery_method']) ? (string) $function->xss_clean($params['delivery_method']) : '';
+        $delivery_method = $db->escapeString($delivery_method_raw);
+        $delivery_charge = (isset($params['delivery_charge']) && is_numeric($params['delivery_charge'])) ? (float) $function->xss_clean($params['delivery_charge']) : 0;
+        $discount = (isset($params['discount']) && is_numeric($params['discount'])) ? (float) $function->xss_clean($params['discount']) : 0;
+        $tax_amount = (isset($params['tax_amount']) && is_numeric($params['tax_amount'])) ? (float) $function->xss_clean($params['tax_amount']) : 0;
+        $final_total = (isset($params['final_total']) && is_numeric($params['final_total'])) ? (float) $function->xss_clean($params['final_total']) : 0;
+        $payment_method_raw = isset($params['payment_method']) ? (string) $function->xss_clean($params['payment_method']) : 'Online Payment';
+        $address_raw = isset($params['address']) ? (string) $function->xss_clean($params['address']) : '';
+        $delivery_city = (isset($params['delivery_city']) && is_numeric($params['delivery_city'])) ? (int) $function->xss_clean($params['delivery_city']) : 0;
+        $delivery_state = (isset($params['delivery_state']) && is_numeric($params['delivery_state'])) ? (int) $function->xss_clean($params['delivery_state']) : 0;
+        $delivery_zone = (isset($params['delivery_zone']) && is_numeric($params['delivery_zone'])) ? (int) $function->xss_clean($params['delivery_zone']) : 0;
+        $gst_no_raw = isset($params['gst_no']) ? (string) $function->xss_clean($params['gst_no']) : '';
+        $delivery_time_raw = isset($params['delivery_time']) ? (string) $function->xss_clean($params['delivery_time']) : '';
         $latitude = isset($params['latitude']) ? $db->escapeString($function->xss_clean($params['latitude'])) : '';
         $longitude = isset($params['longitude']) ? $db->escapeString($function->xss_clean($params['longitude'])) : '';
-        $promo_code = (isset($params['promo_code']) && !empty($params['promo_code'])) ? $db->escapeString($function->xss_clean($params['promo_code'])) : '-';
-        $promo_discount = (isset($params['promo_discount']) && !empty($params['promo_discount'])) ? $db->escapeString($function->xss_clean($params['promo_discount'])) : 0;
-        $notes = isset($params['notes']) ? $db->escapeString($params['notes']) : '';
+        $promo_code_raw = (isset($params['promo_code']) && !empty($params['promo_code'])) ? (string) $function->xss_clean($params['promo_code']) : '-';
+        $promo_discount = (isset($params['promo_discount']) && is_numeric($params['promo_discount'])) ? (float) $function->xss_clean($params['promo_discount']) : 0;
+        $notes_raw = isset($params['notes']) ? (string) $params['notes'] : '';
 
         // If address is empty, fetch default address for user
-        if (empty($address) && !empty($user_id)) {
+        if (empty($address_raw) && !empty($user_id)) {
             $db->sql("SELECT address, latitude, longitude FROM user_address WHERE user_id = '$user_id' ORDER BY is_default DESC LIMIT 1");
             $addr_res = $db->getResult();
             if (!empty($addr_res)) {
-                $address = $addr_res[0]['address'];
+                $address_raw = (string) $addr_res[0]['address'];
                 if (empty($latitude))
-                    $latitude = $addr_res[0]['latitude'];
+                    $latitude = $db->escapeString($addr_res[0]['latitude']);
                 if (empty($longitude))
-                    $longitude = $addr_res[0]['longitude'];
+                    $longitude = $db->escapeString($addr_res[0]['longitude']);
             }
         }
 
@@ -261,15 +432,15 @@ if (!function_exists('execute_order_placement')) {
         $status = array();
         $status[] = array('received', date("d-m-Y h:i:sa"));
 
-        $order_data = array(
+        $order_data = prepare_order_insert_data(array(
             'user_id' => $user_id,
             'seller_id' => $seller_id,
             'store_id' => $store_id,
-            'mobile' => $mobile,
-            'alternate_mobile' => $alternate_mobile,
-            'name' => $name,
-            'email' => $email,
-            'delivery_method' => $delivery_method,
+            'mobile' => $mobile_raw,
+            'alternate_mobile' => $alternate_mobile_raw,
+            'name' => $name_raw,
+            'email' => $email_raw,
+            'delivery_method' => $delivery_method_raw,
             'delivery_charge' => $delivery_charge,
             'platform_fee' => $order_platform_fee,
             'convenience_fee' => $order_convenience_fee,
@@ -279,25 +450,25 @@ if (!function_exists('execute_order_placement')) {
             'total' => $total,
             'tax_amount' => $tax_amount,
             'final_total' => $final_total,
-            'payment_method' => $payment_method,
+            'payment_method' => $payment_method_raw,
             'payment_status' => 1,
-            'address' => $address,
+            'address' => $address_raw,
             'delivery_city' => $delivery_city,
             'delivery_state' => $delivery_state,
             'delivery_zone' => $delivery_zone,
-            'zone_id' => $order_zone_id,
-            'gst_no' => $gst_no,
-            'delivery_time' => $delivery_time,
-            'status' => $db->escapeString(json_encode($status)),
+            'zone_id' => ($order_zone_id !== null) ? (int) $order_zone_id : 0,
+            'gst_no' => $gst_no_raw,
+            'delivery_time' => $delivery_time_raw,
+            'status' => json_encode($status),
             'latitude' => $latitude,
             'longitude' => $longitude,
-            'promo_code' => $promo_code,
+            'promo_code' => $promo_code_raw,
             'promo_discount' => $promo_discount,
             'discount' => $discount,
-            'notes' => $notes,
+            'notes' => $notes_raw,
             'active_status' => 'received',
             'date_added' => date("Y-m-d H:i:s")
-        );
+        ), $db);
 
         $db->insert('orders', $order_data);
         $insert_res = $db->getResult();
@@ -338,25 +509,25 @@ if (!function_exists('execute_order_placement')) {
             }
             $sub_total = $unit_price_used * $quantity;
 
-            $item_data = array(
+            $item_data = prepare_order_item_insert_data(array(
                 'user_id' => $user_id,
-                'order_id' => $db->escapeString($order_id),
-                'product_variant_id' => $db->escapeString($product_variant_id),
-                'product_name' => isset($item_details[$i]['name']) ? $db->escapeString($item_details[$i]['name']) : '',
-                'measurement' => isset($item_details[$i]['measurement']) ? $db->escapeString($item_details[$i]['measurement']) : '',
-                'unit' => isset($item_details[$i]['measurement_unit_name']) ? $db->escapeString($item_details[$i]['measurement_unit_name']) : '',
-                'quantity' => $db->escapeString($quantity),
-                'price' => $db->escapeString($price),
-                'discounted_price' => ($is_offer == 1 && $offer_price > 0) ? $db->escapeString($offer_price) : $db->escapeString($discounted_price),
-                'vendor_price' => $db->escapeString($vendor_price),
+                'order_id' => $order_id,
+                'product_variant_id' => $product_variant_id,
+                'product_name' => isset($item_details[$i]['name']) ? $item_details[$i]['name'] : '',
+                'measurement' => isset($item_details[$i]['measurement']) ? $item_details[$i]['measurement'] : '',
+                'unit' => isset($item_details[$i]['measurement_unit_name']) ? $item_details[$i]['measurement_unit_name'] : '',
+                'quantity' => $quantity,
+                'price' => $price,
+                'discounted_price' => ($is_offer == 1 && $offer_price > 0) ? $offer_price : $discounted_price,
+                'vendor_price' => $vendor_price,
                 'discount' => $discount,
                 'sgst' => $sgstp,
                 'cgst' => $cgstp,
                 'igst' => $igstp,
-                'sub_total' => $db->escapeString($sub_total),
-                'status' => $db->escapeString(json_encode($status)),
+                'sub_total' => $sub_total,
+                'status' => json_encode($status),
                 'active_status' => 'received'
-            );
+            ), $db);
             $db->insert('order_items', $item_data);
 
             // Stock decrement

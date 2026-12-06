@@ -163,6 +163,12 @@ $extra_data = array(
     'passenger_vehicle' => $passenger_vehicle
 );
 $fn->send_notification_to_delivery_boy(0, $notif_title, $notif_body, 'passenger_ride', $ride_id, 'passenger', $extra_data);
+try {
+    $admin_msg = "New " . ucfirst($passenger_vehicle) . " Ride Request #" . $ride_id . " received.";
+    $fn->send_new_order_notification("New Ride Request Received", $admin_msg, 'ride_order');
+} catch (\Throwable $e) {
+    error_log("Admin notification error for ride #$ride_id: " . $e->getMessage());
+}
 
 $response['error'] = false;
 $response['message'] = "Searching for nearby drivers...";

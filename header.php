@@ -119,6 +119,29 @@ if (empty($_SESSION['csrf_token'])) {
 	$db->sql($sql222);
 	$res11 = $db->getResult();
 
+	$res_parcel_counts = array(array(
+		'parcel_orders_count' => 0,
+		'shipping_orders_count' => 0,
+		'ride_orders_count' => 0
+	));
+	if ($_SESSION['role'] != 'seller') {
+		$header_zone_scope = $fn->get_zone_scope(isset($_SESSION['id']) ? $_SESSION['id'] : 0);
+		$parcel_zone_cond = !empty($header_zone_scope) ? " AND zone_id IN (" . implode(',', $header_zone_scope) . ")" : "";
+		$sql_parcel_counts = "
+			SELECT
+				SUM(CASE WHEN (service_type = 'parcel' OR service_type IS NULL OR service_type = '') THEN 1 ELSE 0 END) AS parcel_orders_count,
+				SUM(CASE WHEN service_type = 'shipping' THEN 1 ELSE 0 END) AS shipping_orders_count,
+				SUM(CASE WHEN service_type = 'passenger' THEN 1 ELSE 0 END) AS ride_orders_count
+			FROM `parcel_requests`
+			WHERE created_at >= '$cur_date' $parcel_zone_cond
+		";
+		$db->sql($sql_parcel_counts);
+		$tmp_parcel_counts = $db->getResult();
+		if (!empty($tmp_parcel_counts)) {
+			$res_parcel_counts = $tmp_parcel_counts;
+		}
+	}
+
 ?>
 
 <!DOCTYPE html>
@@ -197,41 +220,87 @@ if (empty($_SESSION['csrf_token'])) {
 
 <!-- ==================== New Order Notification (styles) ==================== -->
 <style>
-.new-order-popup {
-    display: none;
+.new-order-popup-stack {
     position: fixed;
     top: 20px;
     right: 20px;
     z-index: 99999;
     width: 340px;
     max-width: calc(100% - 40px);
-    background: #fff;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    pointer-events: none;
+}
+.new-order-popup {
+    display: none;
+    width: 100%;
+    background: #fff5eb;
+    border: 2px solid #fb8b40;
     border-radius: 10px;
-    box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.22);
     animation: newOrderSlideIn 0.35s ease;
+    pointer-events: auto;
 }
 .new-order-popup.show { display: block; }
 @keyframes newOrderSlideIn {
     from { transform: translateX(120%); opacity: 0; }
     to   { transform: translateX(0); opacity: 1; }
 }
-.new-order-popup__inner { padding: 20px; position: relative; text-align: center; }
+.new-order-popup__inner { padding: 18px 20px; position: relative; text-align: center; }
 .new-order-popup__close {
     position: absolute; top: 6px; right: 10px; border: none; background: none;
-    font-size: 22px; line-height: 1; cursor: pointer; color: #999;
+    font-size: 22px; line-height: 1; cursor: pointer; color: #777;
 }
-.new-order-popup__close:hover { color: #333; }
-.new-order-popup__icon { font-size: 40px; margin-bottom: 4px; }
-.new-order-popup__title { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
-.new-order-popup__list { list-style: none; padding: 0; margin: 10px 0; max-height: 160px; overflow-y: auto; text-align: left; }
-.new-order-popup__list li { padding: 8px 10px; border-bottom: 1px solid #f1f1f1; font-size: 13px; }
+.new-order-popup__close:hover { color: #222; }
+.new-order-popup__icon { font-size: 36px; margin-bottom: 4px; }
+.new-order-popup__title { margin: 0 0 4px; font-size: 16px; font-weight: 700; color: #b85300; }
+.new-order-popup__list {
+    list-style: none; padding: 0; margin: 10px 0; max-height: 160px; overflow-y: auto;
+    text-align: left; background: rgba(255,255,255,0.75); border-radius: 6px;
+}
+.new-order-popup__list li { padding: 8px 10px; border-bottom: 1px solid rgba(0,0,0,0.06); font-size: 13px; color: #222; }
 .new-order-popup__list li:last-child { border-bottom: none; }
+.new-order-popup__meta { display: block; font-size: 11px; color: #555; margin-top: 2px; }
 .new-order-popup__btn {
     display: inline-block; margin-top: 6px; padding: 8px 20px; border: none;
     border-radius: 6px; background: #fb8b40; color: #fff; font-weight: 600;
     cursor: pointer; font-size: 13px;
 }
 .new-order-popup__btn:hover { background: #e55c00; }
+
+/* Distinct background & accent colors per service type */
+.new-order-popup--food {
+    background: #fff5eb;
+    border-color: #fb8b40;
+}
+.new-order-popup--food .new-order-popup__title { color: #b85300; }
+.new-order-popup--food .new-order-popup__btn { background: #fb8b40; }
+.new-order-popup--food .new-order-popup__btn:hover { background: #e55c00; }
+
+.new-order-popup--parcel {
+    background: #e8f4ff;
+    border-color: #1e88e5;
+}
+.new-order-popup--parcel .new-order-popup__title { color: #0d47a1; }
+.new-order-popup--parcel .new-order-popup__btn { background: #1e88e5; }
+.new-order-popup--parcel .new-order-popup__btn:hover { background: #1565c0; }
+
+.new-order-popup--shipping {
+    background: #e8f8f0;
+    border-color: #0f9d58;
+}
+.new-order-popup--shipping .new-order-popup__title { color: #0b6b3a; }
+.new-order-popup--shipping .new-order-popup__btn { background: #0f9d58; }
+.new-order-popup--shipping .new-order-popup__btn:hover { background: #0b8043; }
+
+.new-order-popup--ride {
+    background: #f3ecff;
+    border-color: #7e3af2;
+}
+.new-order-popup--ride .new-order-popup__title { color: #5521b5; }
+.new-order-popup--ride .new-order-popup__btn { background: #7e3af2; }
+.new-order-popup--ride .new-order-popup__btn:hover { background: #6c2bd9; }
 
 /* ---- Sound-enable banner (shown only if browser blocks autoplay) ---- */
 .sound-enable-banner {
@@ -288,6 +357,17 @@ if (empty($_SESSION['csrf_token'])) {
 				</li>
 				<?php } ?>
 			<?php endif; ?>
+				<?php if($_SESSION['role'] != 'seller' && (!$is_sub_admin || !empty($permissions['delivery_boys']['read']))): ?>
+				<li <?php if($page=="Parcel Requests" || $page=="Delete Parcel Request"){?> class="current" <?php } ?>>
+					<a class="waves-effect" href="parcel-requests.php"><i class="menu-icon ti-package"></i><span>Parcel Orders</span><span class="notice notice-blue"><?php echo !empty($res_parcel_counts[0]['parcel_orders_count']) ? (int)$res_parcel_counts[0]['parcel_orders_count'] : 0; ?></span></a>
+				</li>
+				<li <?php if($page=="Shipping Requests"){?> class="current" <?php } ?>>
+					<a class="waves-effect" href="shipping-requests.php"><i class="menu-icon ti-truck"></i><span>Shipping Orders</span><span class="notice notice-blue"><?php echo !empty($res_parcel_counts[0]['shipping_orders_count']) ? (int)$res_parcel_counts[0]['shipping_orders_count'] : 0; ?></span></a>
+				</li>
+				<li <?php if($page=="Passenger Rides"){?> class="current" <?php } ?>>
+					<a class="waves-effect" href="passenger-rides.php"><i class="menu-icon fa fa-car"></i><span>Ride Orders</span><span class="notice notice-blue"><?php echo !empty($res_parcel_counts[0]['ride_orders_count']) ? (int)$res_parcel_counts[0]['ride_orders_count'] : 0; ?></span></a>
+				</li>
+				<?php endif; ?>
 				<!-- Seller links -->
 	<?php if($_SESSION['role'] =='seller'){ ?>
 		<?php 
@@ -436,12 +516,9 @@ if (empty($_SESSION['csrf_token'])) {
 				<?php endif; ?>
 
 				<?php if(!$is_sub_admin || !empty($permissions['delivery_boys']['read'])): ?>
-				<li <?php if($page=="Parcel Pickup" || $page=="Add Parcel Item Type" || $page=="Edit Parcel Item Type" || $page=="Parcel Requests" || $page=="Shipping Requests" || $page=="Passenger Rides" || $page=="Shipping Vehicles" || $page=="Add Shipping Vehicle" || $page=="Edit Shipping Vehicle" || $page=="Shipping Cargo Types" || $page=="Delete Parcel Request" || $page=="Parcel Settings" || $page=="Edit Parcel Settings" || $page=="Parcel Transactions" || $page=="Parcel Payment Methods Settings" || $page=="Passenger Ride Pricing"){?> class="active"<?php } ?>>
+				<li <?php if($page=="Parcel Pickup" || $page=="Add Parcel Item Type" || $page=="Edit Parcel Item Type" || $page=="Shipping Vehicles" || $page=="Add Shipping Vehicle" || $page=="Edit Shipping Vehicle" || $page=="Shipping Cargo Types" || $page=="Parcel Settings" || $page=="Edit Parcel Settings" || $page=="Parcel Transactions" || $page=="Parcel Payment Methods Settings" || $page=="Passenger Ride Pricing"){?> class="active"<?php } ?>>
 					<a class="waves-effect parent-item js__control" href="#"><i class="menu-icon ti-package"></i><span>Pickup &amp; Shipping</span><span class="menu-arrow fa fa-angle-down"></span></a>
-					<ul class="sub-menu js__content" <?php if($page=="Parcel Pickup" || $page=="Add Parcel Item Type" || $page=="Edit Parcel Item Type" || $page=="Parcel Requests" || $page=="Shipping Requests" || $page=="Passenger Rides" || $page=="Shipping Vehicles" || $page=="Add Shipping Vehicle" || $page=="Edit Shipping Vehicle" || $page=="Shipping Cargo Types" || $page=="Delete Parcel Request" || $page=="Parcel Settings" || $page=="Edit Parcel Settings" || $page=="Parcel Transactions" || $page=="Parcel Payment Methods Settings" || $page=="Passenger Ride Pricing"){?>style="display: block;"<?php } ?>>
-						<li <?php if($page=="Parcel Requests"){?>class="current"<?php } ?>><a <?php if($page=="Parcel Requests"){?>class="active"<?php } ?> href="parcel-requests.php">Parcel Requests</a></li>
-						<li <?php if($page=="Shipping Requests"){?>class="current"<?php } ?>><a <?php if($page=="Shipping Requests"){?>class="active"<?php } ?> href="shipping-requests.php">Shipping Requests</a></li>
-						<li <?php if($page=="Passenger Rides"){?>class="current"<?php } ?>><a <?php if($page=="Passenger Rides"){?>class="active"<?php } ?> href="passenger-rides.php"><i class="fa fa-car"></i> Passenger Rides</a></li>
+					<ul class="sub-menu js__content" <?php if($page=="Parcel Pickup" || $page=="Add Parcel Item Type" || $page=="Edit Parcel Item Type" || $page=="Shipping Vehicles" || $page=="Add Shipping Vehicle" || $page=="Edit Shipping Vehicle" || $page=="Shipping Cargo Types" || $page=="Parcel Settings" || $page=="Edit Parcel Settings" || $page=="Parcel Transactions" || $page=="Parcel Payment Methods Settings" || $page=="Passenger Ride Pricing"){?>style="display: block;"<?php } ?>>
 						<li <?php if($page=="Shipping Vehicles" || $page=="Add Shipping Vehicle" || $page=="Edit Shipping Vehicle"){?>class="current"<?php } ?>><a <?php if($page=="Shipping Vehicles" || $page=="Add Shipping Vehicle" || $page=="Edit Shipping Vehicle"){?>class="active"<?php } ?> href="shipping-vehicles.php">Shipping Vehicles</a></li>
 						<li <?php if($page=="Shipping Cargo Types"){?>class="current"<?php } ?>><a <?php if($page=="Shipping Cargo Types"){?>class="active"<?php } ?> href="shipping-goods-types.php">Shipping Cargo Types</a></li>
 						<li <?php if($page=="Parcel Pickup" || $page=="Add Parcel Item Type" || $page=="Edit Parcel Item Type"){?>class="current"<?php } ?>><a <?php if($page=="Parcel Pickup" || $page=="Add Parcel Item Type" || $page=="Edit Parcel Item Type"){?>class="active"<?php } ?> href="parcel-item-types.php">Parcel Item Types</a></li>
@@ -500,7 +577,7 @@ if (empty($_SESSION['csrf_token'])) {
 				<?php if(!$is_sub_admin || !empty($permissions['reports']['read'])): ?>
 				<li <?php if($page=="Sales Report" || $page=="Delivery Boy Report"){?>class="active"<?php } ?>>
 					<a class="waves-effect parent-item js__control" href="#"><i class="menu-icon ti-agenda"></i><span>Reports</span><span class="menu-arrow fa fa-angle-down"></span></a>
-					<ul class="sub-menu js__content" <?php if($page=="Sales Report" || $page=="Invoice Reports" || $page=="High Buying Customers Report" || $page=="Highest Selling Products Report" || $page=="Month wise Product Sales Report"){?>style="display: block;"<?php } ?>>
+					<ul class="sub-menu js__content" <?php if($page=="Sales Report" || $page=="Delivery Boy Report" || $page=="Invoice Reports" || $page=="High Buying Customers Report" || $page=="Highest Selling Products Report" || $page=="Month wise Product Sales Report"){?>style="display: block;"<?php } ?>>
 						<li <?php if($page=="Sales Report"){?>class="current"<?php }?>><a <?php if($page=="Sales Report"){?>class="active"<?php }?> href="sales-report.php">Sales Report</a></li>
 						<li <?php if($page=="Delivery Boy Report"){?>class="current"<?php }?>><a <?php if($page=="Delivery Boy Report"){?>class="active"<?php }?> href="delivery-boy-report.php">Delivery Boy Report</a></li>
 					</ul>
@@ -543,7 +620,7 @@ if (empty($_SESSION['csrf_token'])) {
 				</li>						
 				<li <?php if($page=="Sales Report" || $page=="Invoice Reports" || $page=="High Buying Customers Report" || $page=="Highest Selling Products Report" || $page=="Month wise Product Sales Report"){?>class="active"<?php } ?>>
 					<a class="waves-effect parent-item js__control" href="#"><i class="menu-icon ti-agenda"></i><span>Reports</span><span class="menu-arrow fa fa-angle-down"></span></a>
-					<ul class="sub-menu js__content" <?php if($page=="Sales Report" || $page=="Invoice Reports" || $page=="High Buying Customers Report" || $page=="Highest Selling Products Report" || $page=="Month wise Product Sales Report"){?>style="display: block;"<?php } ?>>
+					<ul class="sub-menu js__content" <?php if($page=="Sales Report" || $page=="Delivery Boy Report" || $page=="Invoice Reports" || $page=="High Buying Customers Report" || $page=="Highest Selling Products Report" || $page=="Month wise Product Sales Report"){?>style="display: block;"<?php } ?>>
 						<li <?php if($page=="Sales Report"){?>class="current"<?php }?>><a <?php if($page=="Sales Report"){?>class="active"<?php }?> href="sales-report.php">Sales Report</a></li>
 						<?php if(isset($_SESSION['secretlogin']) && $_SESSION['secretlogin'] == 'yes'){ ?>
 						<li <?php if($page=="Invoice Reports"){?>class="current"<?php }?>><a <?php if($page=="Invoice Reports"){?>class="active"<?php }?> href="invoices.php">Invoice Report</a></li>
@@ -588,13 +665,45 @@ if (empty($_SESSION['csrf_token'])) {
     <source src="assets/sounds/notification.mp3" type="audio/mpeg">
 </audio>
 
-<div id="newOrderPopup" class="new-order-popup">
-    <div class="new-order-popup__inner">
-        <button type="button" class="new-order-popup__close" onclick="closeNewOrderPopup()">&times;</button>
-        <div class="new-order-popup__icon">🛒</div>
-        <h3 class="new-order-popup__title">New Order Received!</h3>
-        <ul id="newOrderList" class="new-order-popup__list"></ul>
-        <button type="button" class="new-order-popup__btn" onclick="goToNewOrders()">View Orders</button>
+<div id="newOrderPopupStack" class="new-order-popup-stack">
+    <div id="newOrderPopup_food" class="new-order-popup new-order-popup--food">
+        <div class="new-order-popup__inner">
+            <button type="button" class="new-order-popup__close" onclick="closeNewOrderPopup('food')">&times;</button>
+            <div class="new-order-popup__icon">🛒</div>
+            <h3 class="new-order-popup__title">New Food Order Received!</h3>
+            <ul id="newOrderList_food" class="new-order-popup__list"></ul>
+            <button type="button" class="new-order-popup__btn" onclick="goToNewOrders('food')">View Food Orders</button>
+        </div>
+    </div>
+
+    <div id="newOrderPopup_parcel" class="new-order-popup new-order-popup--parcel">
+        <div class="new-order-popup__inner">
+            <button type="button" class="new-order-popup__close" onclick="closeNewOrderPopup('parcel')">&times;</button>
+            <div class="new-order-popup__icon">📦</div>
+            <h3 class="new-order-popup__title">New Parcel Order Received!</h3>
+            <ul id="newOrderList_parcel" class="new-order-popup__list"></ul>
+            <button type="button" class="new-order-popup__btn" onclick="goToNewOrders('parcel')">View Parcel Requests</button>
+        </div>
+    </div>
+
+    <div id="newOrderPopup_shipping" class="new-order-popup new-order-popup--shipping">
+        <div class="new-order-popup__inner">
+            <button type="button" class="new-order-popup__close" onclick="closeNewOrderPopup('shipping')">&times;</button>
+            <div class="new-order-popup__icon">🚚</div>
+            <h3 class="new-order-popup__title">New Shipping Order Received!</h3>
+            <ul id="newOrderList_shipping" class="new-order-popup__list"></ul>
+            <button type="button" class="new-order-popup__btn" onclick="goToNewOrders('shipping')">View Shipping Requests</button>
+        </div>
+    </div>
+
+    <div id="newOrderPopup_ride" class="new-order-popup new-order-popup--ride">
+        <div class="new-order-popup__inner">
+            <button type="button" class="new-order-popup__close" onclick="closeNewOrderPopup('ride')">&times;</button>
+            <div class="new-order-popup__icon">🚗</div>
+            <h3 class="new-order-popup__title">New Ride Request Received!</h3>
+            <ul id="newOrderList_ride" class="new-order-popup__list"></ul>
+            <button type="button" class="new-order-popup__btn" onclick="goToNewOrders('ride')">View Passenger Rides</button>
+        </div>
     </div>
 </div>
 
@@ -602,11 +711,21 @@ if (empty($_SESSION['csrf_token'])) {
 (function () {
     // Unique per logged-in user so multiple accounts on the same
     // browser don't clash with each other's "last seen" order id.
-    var STORAGE_KEY        = 'lastOrderId_<?php echo (int) $_SESSION['id']; ?>_<?php echo $_SESSION['role']; ?>';
+    var USER_SUFFIX        = <?php echo json_encode((int) $_SESSION['id'] . '_' . (isset($_SESSION['role']) ? $_SESSION['role'] : '')); ?>;
+    var STORAGE_KEY        = 'lastOrderId_' + USER_SUFFIX;
+    var PARCEL_STORAGE_KEY = 'lastParcelId_' + USER_SUFFIX;
     var SOUND_UNLOCKED_KEY = 'soundUnlocked_<?php echo (int) $_SESSION['id']; ?>';
+    var CURRENCY_SYMBOL    = <?php echo json_encode(!empty($settings['currency']) ? $settings['currency'] : '₹'); ?>;
     var CHECK_INTERVAL     = 5000; // 5 seconds
     var initialized        = false;
     var soundUnlocked      = sessionStorage.getItem(SOUND_UNLOCKED_KEY) === '1';
+
+    var SERVICE_CONFIG = {
+        food:     { popupId: 'newOrderPopup_food',     listId: 'newOrderList_food',     url: 'orders.php',            label: 'New Food Order' },
+        parcel:   { popupId: 'newOrderPopup_parcel',   listId: 'newOrderList_parcel',   url: 'parcel-requests.php',   label: 'New Parcel Order' },
+        shipping: { popupId: 'newOrderPopup_shipping', listId: 'newOrderList_shipping', url: 'shipping-requests.php', label: 'New Shipping Order' },
+        ride:     { popupId: 'newOrderPopup_ride',     listId: 'newOrderList_ride',     url: 'passenger-rides.php',   label: 'New Ride Request' }
+    };
 
     function getLastId() {
         var v = localStorage.getItem(STORAGE_KEY);
@@ -614,6 +733,23 @@ if (empty($_SESSION['csrf_token'])) {
     }
     function setLastId(id) {
         localStorage.setItem(STORAGE_KEY, id);
+    }
+    function getLastParcelId() {
+        var v = localStorage.getItem(PARCEL_STORAGE_KEY);
+        return v ? parseInt(v, 10) : 0;
+    }
+    function setLastParcelId(id) {
+        localStorage.setItem(PARCEL_STORAGE_KEY, id);
+    }
+
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function playSound() {
@@ -662,47 +798,86 @@ if (empty($_SESSION['csrf_token'])) {
         document.removeEventListener('click', once);
     }, { once: true });
 
-    function showPopup(orders) {
-        var list = document.getElementById('newOrderList');
+    function showPopupForType(type, orders) {
+        var cfg = SERVICE_CONFIG[type];
+        if (!cfg || !orders || !orders.length) return;
+        var list = document.getElementById(cfg.listId);
+        var popup = document.getElementById(cfg.popupId);
+        if (!list || !popup) return;
+
         list.innerHTML = '';
         orders.forEach(function (o) {
             var li = document.createElement('li');
-            var line = '<strong>Order #' + o.order_number + '</strong>';
-            if (o.customer_name) { line += '<br>' + o.customer_name; }
-            if (o.amount !== '' && o.amount !== null) { line += ' &mdash; ' + o.amount; }
+            var line = '<strong>Order #' + escapeHtml(o.order_number) + '</strong>';
+            if (o.customer_name) { line += '<br>' + escapeHtml(o.customer_name); }
+            if (o.amount !== '' && o.amount !== null && o.amount !== undefined) {
+                line += ' &mdash; ' + escapeHtml(CURRENCY_SYMBOL) + escapeHtml(o.amount);
+            }
+            if (o.detail) {
+                line += '<span class="new-order-popup__meta">' + escapeHtml(o.detail) + '</span>';
+            }
             li.innerHTML = line;
             list.appendChild(li);
         });
-        document.getElementById('newOrderPopup').classList.add('show');
+        popup.classList.add('show');
+
+        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+                var first = orders[0];
+                var body = orders.length === 1
+                    ? ('Order #' + first.order_number + (first.customer_name ? ' - ' + first.customer_name : ''))
+                    : (orders.length + ' new orders received');
+                new Notification(cfg.label, { body: body });
+            } catch (e) {}
+        }
     }
 
-    window.closeNewOrderPopup = function () {
-        document.getElementById('newOrderPopup').classList.remove('show');
+    window.closeNewOrderPopup = function (type) {
+        if (type && SERVICE_CONFIG[type]) {
+            var el = document.getElementById(SERVICE_CONFIG[type].popupId);
+            if (el) el.classList.remove('show');
+            return;
+        }
+        Object.keys(SERVICE_CONFIG).forEach(function (k) {
+            var el = document.getElementById(SERVICE_CONFIG[k].popupId);
+            if (el) el.classList.remove('show');
+        });
     };
-    window.goToNewOrders = function () {
-        window.location.href = 'orders.php';
+
+    window.goToNewOrders = function (type) {
+        var cfg = (type && SERVICE_CONFIG[type]) ? SERVICE_CONFIG[type] : SERVICE_CONFIG.food;
+        window.location.href = cfg.url;
     };
 
     function checkNewOrders() {
         $.ajax({
             url: 'check-new-order.php',
             method: 'GET',
-            data: { last_id: getLastId() },
+            data: {
+                last_id: getLastId(),
+                last_parcel_id: getLastParcelId()
+            },
             dataType: 'json',
             success: function (res) {
                 if (!res) return;
 
+                var serverLastId = parseInt(res.last_id || 0, 10);
+                var serverLastParcelId = parseInt(res.last_parcel_id || 0, 10);
+
                 // First run on this page load: just record the current
-                // baseline so we don't alert for orders already known.
+                // baselines so we don't alert for orders already known.
                 if (!initialized) {
                     initialized = true;
-                    setLastId(res.last_id);
+                    setLastId(serverLastId);
+                    setLastParcelId(serverLastParcelId);
                     return;
                 }
 
-                if (res.count > 0) {
-                    playSound();
-                    showPopup(res.new_orders);
+                var hasAnyNew = false;
+
+                if (res.count > 0 && res.new_orders && res.new_orders.length) {
+                    hasAnyNew = true;
+                    showPopupForType('food', res.new_orders);
 
                     // Bump the sidebar badge(s) next to Order / Incomplete Order
                     $('.navigation a[href="orders.php"] .notice, .navigation a[href="incomplete-orders.php"] .notice')
@@ -712,13 +887,45 @@ if (empty($_SESSION['csrf_token'])) {
                         });
                 }
 
-                setLastId(res.last_id);
+                if (res.parcel_count > 0 && res.new_parcel_orders && res.new_parcel_orders.length) {
+                    hasAnyNew = true;
+                    showPopupForType('parcel', res.new_parcel_orders);
+                    $('.navigation a[href="parcel-requests.php"] .notice').each(function () {
+                        var current = parseInt($(this).text(), 10) || 0;
+                        $(this).text(current + res.parcel_count);
+                    });
+                }
+
+                if (res.shipping_count > 0 && res.new_shipping_orders && res.new_shipping_orders.length) {
+                    hasAnyNew = true;
+                    showPopupForType('shipping', res.new_shipping_orders);
+                    $('.navigation a[href="shipping-requests.php"] .notice').each(function () {
+                        var current = parseInt($(this).text(), 10) || 0;
+                        $(this).text(current + res.shipping_count);
+                    });
+                }
+
+                if (res.ride_count > 0 && res.new_ride_orders && res.new_ride_orders.length) {
+                    hasAnyNew = true;
+                    showPopupForType('ride', res.new_ride_orders);
+                    $('.navigation a[href="passenger-rides.php"] .notice').each(function () {
+                        var current = parseInt($(this).text(), 10) || 0;
+                        $(this).text(current + res.ride_count);
+                    });
+                }
+
+                if (hasAnyNew) {
+                    playSound();
+                }
+
+                setLastId(Math.max(getLastId(), serverLastId));
+                setLastParcelId(Math.max(getLastParcelId(), serverLastParcelId));
             }
         });
     }
 
     $(document).ready(function () {
-        checkNewOrders(); // establish baseline immediately
+        checkNewOrders(); // establish baselines immediately
         setInterval(checkNewOrders, CHECK_INTERVAL);
     });
 })();

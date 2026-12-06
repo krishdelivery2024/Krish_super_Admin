@@ -38,6 +38,7 @@
                             <th data-field="sender_name">Sender</th>
                             <th data-field="recipient_name">Recipient</th>
                             <th data-field="pickup_time">Pickup Time</th>
+                            <th data-field="payment_method" data-sortable="true">Payment Mode</th>
                             <th data-field="payment_status">Payment</th>
                             <th data-field="status">Status</th>
                             <th data-field="created_at" data-sortable="true">Date</th>
