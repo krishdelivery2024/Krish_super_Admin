@@ -191,22 +191,21 @@ if ($action === 'recharge' || $action === 'recharge_wallet' || $action === 'add_
     }
     $fn->add_wallet_transaction($user_id, 'credit', $amount, $msg, 1);
 
-    // Also record in transactions table for audit (best-effort)
+    // Also record in transactions table for audit (best-effort). Keep type <= varchar(12).
     $txn_data = array(
         'user_id' => $user_id,
         'order_id' => 0,
-        'type' => 'wallet_recharge',
+        'type' => 'wallet_recha',
         'txn_id' => $db->escapeString($razorpay_payment_id),
         'amount' => $amount,
         'status' => 'success',
         'message' => 'Wallet recharge',
         'transaction_date' => date('Y-m-d H:i:s')
     );
-    // insert only if transactions table has expected columns; use raw insert guarded
     try {
         $db->insert('transactions', $txn_data);
     } catch (Throwable $e) {
-        // ignore schema mismatch
+        // ignore audit insert failure
     }
 
     $updated_balance = $fn->get_wallet_balance($user_id);
