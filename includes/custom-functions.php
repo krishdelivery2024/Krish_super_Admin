@@ -203,21 +203,23 @@ class custom_functions{
 //     }
 
     function orders_count(){
+        $config = $this->get_configurations();
+        $tz_gmt = (isset($config['system_timezone_gmt']) && !empty($config['system_timezone_gmt'])) ? $config['system_timezone_gmt'] : '+05:30';
+        $this->db->sql("SET `time_zone` = '".$this->db->escapeString($tz_gmt)."'");
+
         $where = [];
-        if($_SESSION['role'] == 'seller'){
-            $id = $_SESSION['id'];
+        if(isset($_SESSION['role']) && $_SESSION['role'] == 'seller'){
+            $id = (int)$_SESSION['id'];
             $where[] = "o.seller_id='$id'";
         }
+        $where[] = "(LOWER(o.payment_method) IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') OR o.payment_status = 1)";
         $where[] = "o.date_added >= CURDATE()";
         $where[] = "o.date_added < CURDATE() + INTERVAL 1 DAY";
-        $where_sql = '';
-        if(!empty($where)){
-            $where_sql = " WHERE " . implode(' AND ', $where);
-        }
-        $sql = "SELECT COUNT(o.id) as total FROM orders o JOIN users u ON u.id = o.user_id $where_sql";
+        $where_sql = " WHERE " . implode(' AND ', $where);
+        $sql = "SELECT COUNT(o.id) as total FROM orders o $where_sql";
         $this->db->sql($sql);
         $res = $this->db->getResult();
-        $total = isset($res[0]['total']) ? $res[0]['total'] : 0;
+        $total = isset($res[0]['total']) ? (int)$res[0]['total'] : 0;
         return $total;
     }
     public function get_configurations(){
@@ -3023,57 +3025,66 @@ public function get_permissions($id){
         $is_cod = ($pm === 'cod' || $pm === 'cash on delivery');
         $is_wallet = ($pm === 'wallet');
 
-        // If user used wallet_balance, credit that portion back to their wallet
-        $wallet_refunded = 0;
-        if (!empty($order['wallet_balance']) && (float)$order['wallet_balance'] > 0) {
-            $wb = (float)$order['wallet_balance'];
-            $current_bal = $this->get_wallet_balance($user_id);
-            $new_bal = $current_bal + $wb;
-            $this->update_wallet_balance($new_bal, $user_id);
-            $this->add_wallet_transaction($user_id, 'credit', $wb, 'Wallet balance refunded against cancellation of Order #'.$order_id);
-            $wallet_refunded = $wb;
+        $wallet_portion = (!empty($order['wallet_balance']) && (float)$order['wallet_balance'] > 0) ? (float)$order['wallet_balance'] : 0;
+        $order_total = (float)$order['final_total'];
+        if ($order_total <= 0) {
+            $tip = isset($order['tip_amount']) ? (float)$order['tip_amount'] : 0;
+            $platform = isset($order['platform_fees']) ? (float)$order['platform_fees'] : (isset($order['platform_fee']) ? (float)$order['platform_fee'] : 0);
+            $convenience = isset($order['convenience_fee']) ? (float)$order['convenience_fee'] : 0;
+            $discount = isset($order['discount']) ? (float)$order['discount'] : 0;
+            $promo = isset($order['promo_discount']) ? (float)$order['promo_discount'] : 0;
+            $order_total = max(0, ((float)$order['total'] + (float)$order['delivery_charge'] + (float)$order['tax_amount'] + $tip + $platform + $convenience) - $discount - $promo);
+        }
+        // Total amount actually paid (wallet portion + any online/COD-paid amount). For full-wallet orders final_total can be 0.
+        $paid_total = $order_total;
+        if ($is_wallet || $wallet_portion >= $order_total) {
+            $paid_total = max($wallet_portion, $order_total);
+        } else {
+            $paid_total = $wallet_portion + max(0, $order_total - $wallet_portion);
         }
 
-        // Pure wallet payment (paid entirely from wallet)
-        if ($is_wallet) {
-            $order_total = (float)$order['final_total'];
-            if ($order_total <= 0) {
-                $order_total = (float)$order['total'] + (float)$order['delivery_charge'] + (float)$order['tax_amount'];
-            }
-            if ($order_total > 0 && (int)$order['payment_status'] == 1) {
-                $current_bal = $this->get_wallet_balance($user_id);
-                $new_bal = $current_bal + $order_total;
-                $this->update_wallet_balance($new_bal, $user_id);
-                $this->add_wallet_transaction($user_id, 'credit', $order_total, 'Full order amount refunded to wallet against cancellation of Order #'.$order_id);
-            }
+        $refund_to_wallet = 0;
+        if ($is_cod) {
+            // COD: no cash collected online; refund only wallet portion used.
+            $refund_to_wallet = $wallet_portion;
+        } elseif ((int)$order['payment_status'] == 1 || $is_wallet || $wallet_portion > 0) {
+            // Any cancelled paid order (wallet/online/partial): credit paid amount to wallet.
+            $refund_to_wallet = $paid_total;
+        }
+
+        if ($refund_to_wallet > 0) {
+            $current_bal = $this->get_wallet_balance($user_id);
+            $new_bal = $current_bal + $refund_to_wallet;
+            $this->update_wallet_balance($new_bal, $user_id);
+            $this->add_wallet_transaction($user_id, 'credit', $refund_to_wallet, 'Refund credited to wallet for cancelled Order #' . $order_id);
             return array(
                 'status' => 'success',
                 'is_online' => false,
                 'is_wallet' => true,
-                'amount' => $order_total,
-                'message' => 'Order amount refunded to wallet balance.'
+                'wallet_refunded' => $refund_to_wallet,
+                'amount' => $refund_to_wallet,
+                'message' => 'Refund credited to wallet balance.'
             );
         }
 
-        // COD orders: no online refund needed
         if ($is_cod) {
             return array(
                 'status' => 'skipped',
                 'is_online' => false,
-                'wallet_refunded' => $wallet_refunded,
+                'wallet_refunded' => 0,
                 'amount' => 0,
-                'message' => 'Cash on Delivery order; no online refund required.'
+                'message' => 'Cash on Delivery order; no payment to refund.'
             );
         }
 
-        // Paid to Admin orders: manual/in-person refund by admin, no Razorpay call
+        // Fallback: nothing to refund online.
         $is_paid_to_admin = (strpos($pm, 'paid to admin') !== false || strpos($pm, 'admin') !== false);
         if ($is_paid_to_admin) {
             return array(
                 'status' => 'skipped',
                 'is_online' => false,
                 'wallet_refunded' => $wallet_refunded,
-                'amount' => 0,
+                'amount' => $wallet_refunded,
                 'message' => 'Paid to Admin order; payment was collected directly by admin, no online refund needed.'
             );
         }

@@ -8,7 +8,7 @@ $is_restricted_seller = ($is_seller && !$is_admin_mode);
 
 /* ---------- Zone filter + zone wise data ---------- */
 $my_zone_scope = $fn->get_zone_scope($_SESSION['id']);
-$selected_zone = isset($_GET['zone_id']) ? (int)$_GET['zone_id'] : 0;
+$selected_zone = (!$is_seller && isset($_GET['zone_id'])) ? (int)$_GET['zone_id'] : 0;
 if(!empty($my_zone_scope) && !in_array($selected_zone, $my_zone_scope)){
     $selected_zone = 0;
 }
@@ -21,101 +21,109 @@ if($selected_zone > 0){
     $zone_where = "";
 }
 
-$db->sql("SELECT id, name, status FROM zone ORDER BY name ASC");
-$zones_list = $db->getResult();
-if(empty($zones_list)) $zones_list = array();
-if(!empty($my_zone_scope)){
-    $zones_list = array_values(array_filter($zones_list, function($z) use ($my_zone_scope){ return in_array((int)$z['id'], $my_zone_scope); }));
-}
-
-/* Orders aggregated per zone */
-$sql_zone_orders = "SELECT zone_id, COUNT(*) AS total_orders,
-		SUM(active_status='delivered') AS delivered_orders,
-		SUM(active_status='cancelled') AS cancelled_orders,
-		SUM(CASE WHEN active_status='delivered' THEN final_total ELSE 0 END) AS sales
-		FROM orders WHERE 1=1 ".$zone_where." GROUP BY zone_id";
-$db->sql($sql_zone_orders);
-$res_zone_orders = $db->getResult();
+$zones_list = array();
 $zone_orders = array();
-if($res_zone_orders){
-	foreach($res_zone_orders as $row){
-		$zone_orders[$row['zone_id']] = $row;
-	}
-}
-
-/* Sellers aggregated per zone */
-$sql_zone_sellers = "SELECT zone_id, COUNT(*) AS total_sellers FROM seller WHERE 1=1 ".$zone_where." GROUP BY zone_id";
-$db->sql($sql_zone_sellers);
-$res_zone_sellers = $db->getResult();
 $zone_sellers = array();
-if($res_zone_sellers){
-	foreach($res_zone_sellers as $row){
-		$zone_sellers[$row['zone_id']] = $row['total_sellers'];
-	}
-}
-
-/* Delivery boys aggregated per zone */
-$sql_zone_dbs = "SELECT zone_id, COUNT(*) AS total_dbs FROM delivery_boys WHERE 1=1 ".$zone_where." GROUP BY zone_id";
-$db->sql($sql_zone_dbs);
-$res_zone_dbs = $db->getResult();
 $zone_boys = array();
-if($res_zone_dbs){
-	foreach($res_zone_dbs as $row){
-		$zone_boys[$row['zone_id']] = $row['total_dbs'];
-	}
-}
-
-/* Parcel, Shipping and Passenger requests aggregated per zone */
-$sql_zone_services = "SELECT zone_id, 
-		SUM(CASE WHEN (service_type = 'parcel' OR service_type IS NULL OR service_type = '') THEN 1 ELSE 0 END) AS total_parcels,
-		SUM(CASE WHEN service_type = 'shipping' THEN 1 ELSE 0 END) AS total_shipping,
-		SUM(CASE WHEN service_type = 'passenger' THEN 1 ELSE 0 END) AS total_passenger
-		FROM parcel_requests WHERE 1=1 ".$zone_where." GROUP BY zone_id";
-$db->sql($sql_zone_services);
-$res_zone_services = $db->getResult();
 $zone_parcels = array();
 $zone_shipping = array();
 $zone_passenger = array();
-if($res_zone_services){
-	foreach($res_zone_services as $row){
-		$zone_parcels[$row['zone_id']] = (int)$row['total_parcels'];
-		$zone_shipping[$row['zone_id']] = (int)$row['total_shipping'];
-		$zone_passenger[$row['zone_id']] = (int)$row['total_passenger'];
+
+if(!$is_seller){
+	$db->sql("SELECT id, name, status FROM zone ORDER BY name ASC");
+	$zones_list = $db->getResult();
+	if(empty($zones_list)) $zones_list = array();
+	if(!empty($my_zone_scope)){
+	    $zones_list = array_values(array_filter($zones_list, function($z) use ($my_zone_scope){ return in_array((int)$z['id'], $my_zone_scope); }));
+	}
+
+	/* Orders aggregated per zone */
+	$sql_zone_orders = "SELECT zone_id, COUNT(*) AS total_orders,
+			SUM(active_status='delivered') AS delivered_orders,
+			SUM(active_status='cancelled') AS cancelled_orders,
+			SUM(CASE WHEN active_status='delivered' THEN final_total ELSE 0 END) AS sales
+			FROM orders WHERE 1=1 ".$zone_where." GROUP BY zone_id";
+	$db->sql($sql_zone_orders);
+	$res_zone_orders = $db->getResult();
+	if($res_zone_orders){
+		foreach($res_zone_orders as $row){
+			$zone_orders[$row['zone_id']] = $row;
+		}
+	}
+
+	/* Sellers aggregated per zone */
+	$sql_zone_sellers = "SELECT zone_id, COUNT(*) AS total_sellers FROM seller WHERE 1=1 ".$zone_where." GROUP BY zone_id";
+	$db->sql($sql_zone_sellers);
+	$res_zone_sellers = $db->getResult();
+	if($res_zone_sellers){
+		foreach($res_zone_sellers as $row){
+			$zone_sellers[$row['zone_id']] = $row['total_sellers'];
+		}
+	}
+
+	/* Delivery boys aggregated per zone */
+	$sql_zone_dbs = "SELECT zone_id, COUNT(*) AS total_dbs FROM delivery_boys WHERE 1=1 ".$zone_where." GROUP BY zone_id";
+	$db->sql($sql_zone_dbs);
+	$res_zone_dbs = $db->getResult();
+	if($res_zone_dbs){
+		foreach($res_zone_dbs as $row){
+			$zone_boys[$row['zone_id']] = $row['total_dbs'];
+		}
+	}
+
+	/* Parcel, Shipping and Passenger requests aggregated per zone */
+	$sql_zone_services = "SELECT zone_id, 
+			SUM(CASE WHEN (service_type = 'parcel' OR service_type IS NULL OR service_type = '') THEN 1 ELSE 0 END) AS total_parcels,
+			SUM(CASE WHEN service_type = 'shipping' THEN 1 ELSE 0 END) AS total_shipping,
+			SUM(CASE WHEN service_type = 'passenger' THEN 1 ELSE 0 END) AS total_passenger
+			FROM parcel_requests WHERE 1=1 ".$zone_where." GROUP BY zone_id";
+	$db->sql($sql_zone_services);
+	$res_zone_services = $db->getResult();
+	if($res_zone_services){
+		foreach($res_zone_services as $row){
+			$zone_parcels[$row['zone_id']] = (int)$row['total_parcels'];
+			$zone_shipping[$row['zone_id']] = (int)$row['total_shipping'];
+			$zone_passenger[$row['zone_id']] = (int)$row['total_passenger'];
+		}
 	}
 }
 
 /* Current server day filter (today only) */
 $today_orders_where = "date_added >= CURDATE() AND date_added < CURDATE() + INTERVAL 1 DAY";
 $today_parcels_where = "created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY";
+$active_orders_where = "(LOWER(payment_method) IN ('cod', 'cash on delivery', 'wallet', 'loyaltypoints', 'paid to admin') OR payment_status = 1)";
 
 /* Food orders KPI - orders table (today only, zone filtered when a zone is selected) */
-if($selected_zone > 0){
-	$food_today_kpi = $function->rows_count('orders', '*', "zone_id='".$selected_zone."' AND ".$today_orders_where);
-	$food_total_kpi = $function->rows_count('orders', '*', "zone_id='".$selected_zone."'");
-} else if(!empty($my_zone_scope)){
-	$food_today_kpi = $function->rows_count('orders', '*', "zone_id".$scope_sql." AND ".$today_orders_where);
-	$food_total_kpi = $function->rows_count('orders', '*', "zone_id".$scope_sql);
-} else if($_SESSION['role'] == 'seller'){
+if($is_seller){
+	$seller_id_safe = (int)$seller_id;
 	$food_today_kpi = $function->orders_count();
-	$food_total_kpi = $function->rows_count('orders', '*', "seller_id = '$seller_id'");
+	$food_total_kpi = (int)$function->rows_count('orders', '*', "seller_id = '$seller_id_safe' AND ".$active_orders_where);
+} else if($selected_zone > 0){
+	$food_today_kpi = (int)$function->rows_count('orders', '*', "zone_id='".$selected_zone."' AND ".$active_orders_where." AND ".$today_orders_where);
+	$food_total_kpi = (int)$function->rows_count('orders', '*', "zone_id='".$selected_zone."' AND ".$active_orders_where);
+} else if(!empty($my_zone_scope)){
+	$food_today_kpi = (int)$function->rows_count('orders', '*', "zone_id".$scope_sql." AND ".$active_orders_where." AND ".$today_orders_where);
+	$food_total_kpi = (int)$function->rows_count('orders', '*', "zone_id".$scope_sql." AND ".$active_orders_where);
 } else {
-	$food_today_kpi = $function->rows_count('orders', '*', $today_orders_where);
-	$food_total_kpi = $function->rows_count('orders', '*');
+	$food_today_kpi = (int)$function->rows_count('orders', '*', $active_orders_where." AND ".$today_orders_where);
+	$food_total_kpi = (int)$function->rows_count('orders', '*', $active_orders_where);
 }
 $food_kpi = $food_today_kpi;
 
 /* Products KPI - filtered through seller.zone_id */
-if($selected_zone > 0){
+if($is_seller){
+	$products_kpi = $function->rows_count('products', '*', "seller_id = '".(int)$seller_id."'");
+} else if($selected_zone > 0){
 	$products_kpi = $function->rows_count('products', '*', "seller_id IN (SELECT id FROM seller WHERE zone_id='".$selected_zone."')");
 } else if(!empty($my_zone_scope)){
 	$products_kpi = $function->rows_count('products', '*', "seller_id IN (SELECT id FROM seller WHERE zone_id".$scope_sql.")");
 } else {
-	$products_kpi = ($_SESSION['role'] == 'seller') ? $function->rows_count('products', '*', "seller_id = '$seller_id'") : $function->rows_count('products');
+	$products_kpi = $function->rows_count('products');
 }
 
 /* Customers KPI - distinct users having an address in the zone */
 $customers_kpi = 0;
-if($_SESSION['role'] != 'seller'){
+if(!$is_seller){
 	if($selected_zone > 0){
 		$db->sql("SELECT COUNT(DISTINCT user_id) AS total FROM user_address WHERE zone_id='".$selected_zone."'");
 		$res_cus = $db->getResult();
@@ -129,49 +137,55 @@ if($_SESSION['role'] != 'seller'){
 	}
 }
 
-/* Parcel Orders KPI - zone filtered */
-$parcel_service_cond = "(service_type = 'parcel' OR service_type IS NULL OR service_type = '')";
-if($selected_zone > 0){
-	$parcel_total_kpi = $function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$parcel_service_cond);
-	$parcel_today_kpi = $function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$parcel_service_cond." AND ".$today_parcels_where);
-} else if(!empty($my_zone_scope)){
-	$parcel_total_kpi = $function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$parcel_service_cond);
-	$parcel_today_kpi = $function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$parcel_service_cond." AND ".$today_parcels_where);
-} else {
-	$parcel_total_kpi = $function->rows_count('parcel_requests', '*', $parcel_service_cond);
-	$parcel_today_kpi = $function->rows_count('parcel_requests', '*', $parcel_service_cond." AND ".$today_parcels_where);
+/* Parcel, Shipping, and Passenger KPIs apply to admin/sub-admin only (not sellers) */
+$parcel_total_kpi = $parcel_today_kpi = 0;
+$shipping_total_kpi = $shipping_today_kpi = 0;
+$passenger_total_kpi = $passenger_today_kpi = 0;
+if(!$is_seller){
+	/* Parcel Orders KPI - zone filtered */
+	$parcel_service_cond = "(service_type = 'parcel' OR service_type IS NULL OR service_type = '')";
+	if($selected_zone > 0){
+		$parcel_total_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$parcel_service_cond);
+		$parcel_today_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$parcel_service_cond." AND ".$today_parcels_where);
+	} else if(!empty($my_zone_scope)){
+		$parcel_total_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$parcel_service_cond);
+		$parcel_today_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$parcel_service_cond." AND ".$today_parcels_where);
+	} else {
+		$parcel_total_kpi = (int)$function->rows_count('parcel_requests', '*', $parcel_service_cond);
+		$parcel_today_kpi = (int)$function->rows_count('parcel_requests', '*', $parcel_service_cond." AND ".$today_parcels_where);
+	}
+
+	/* Shipping Requests KPI - zone filtered */
+	$shipping_service_cond = "service_type = 'shipping'";
+	if($selected_zone > 0){
+		$shipping_total_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$shipping_service_cond);
+		$shipping_today_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$shipping_service_cond." AND ".$today_parcels_where);
+	} else if(!empty($my_zone_scope)){
+		$shipping_total_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$shipping_service_cond);
+		$shipping_today_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$shipping_service_cond." AND ".$today_parcels_where);
+	} else {
+		$shipping_total_kpi = (int)$function->rows_count('parcel_requests', '*', $shipping_service_cond);
+		$shipping_today_kpi = (int)$function->rows_count('parcel_requests', '*', $shipping_service_cond." AND ".$today_parcels_where);
+	}
+
+	/* Passenger Rides KPI - zone filtered */
+	$passenger_service_cond = "service_type = 'passenger'";
+	if($selected_zone > 0){
+		$passenger_total_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$passenger_service_cond);
+		$passenger_today_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$passenger_service_cond." AND ".$today_parcels_where);
+	} else if(!empty($my_zone_scope)){
+		$passenger_total_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$passenger_service_cond);
+		$passenger_today_kpi = (int)$function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$passenger_service_cond." AND ".$today_parcels_where);
+	} else {
+		$passenger_total_kpi = (int)$function->rows_count('parcel_requests', '*', $passenger_service_cond);
+		$passenger_today_kpi = (int)$function->rows_count('parcel_requests', '*', $passenger_service_cond." AND ".$today_parcels_where);
+	}
 }
 $parcel_kpi = $parcel_today_kpi;
-
-/* Shipping Requests KPI - zone filtered */
-$shipping_service_cond = "service_type = 'shipping'";
-if($selected_zone > 0){
-	$shipping_total_kpi = $function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$shipping_service_cond);
-	$shipping_today_kpi = $function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$shipping_service_cond." AND ".$today_parcels_where);
-} else if(!empty($my_zone_scope)){
-	$shipping_total_kpi = $function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$shipping_service_cond);
-	$shipping_today_kpi = $function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$shipping_service_cond." AND ".$today_parcels_where);
-} else {
-	$shipping_total_kpi = $function->rows_count('parcel_requests', '*', $shipping_service_cond);
-	$shipping_today_kpi = $function->rows_count('parcel_requests', '*', $shipping_service_cond." AND ".$today_parcels_where);
-}
 $shipping_kpi = $shipping_today_kpi;
-
-/* Passenger Rides KPI - zone filtered */
-$passenger_service_cond = "service_type = 'passenger'";
-if($selected_zone > 0){
-	$passenger_total_kpi = $function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$passenger_service_cond);
-	$passenger_today_kpi = $function->rows_count('parcel_requests', '*', "zone_id='".$selected_zone."' AND ".$passenger_service_cond." AND ".$today_parcels_where);
-} else if(!empty($my_zone_scope)){
-	$passenger_total_kpi = $function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$passenger_service_cond);
-	$passenger_today_kpi = $function->rows_count('parcel_requests', '*', "zone_id".$scope_sql." AND ".$passenger_service_cond." AND ".$today_parcels_where);
-} else {
-	$passenger_total_kpi = $function->rows_count('parcel_requests', '*', $passenger_service_cond);
-	$passenger_today_kpi = $function->rows_count('parcel_requests', '*', $passenger_service_cond." AND ".$today_parcels_where);
-}
 $passenger_kpi = $passenger_today_kpi;
 
-/* Total Orders = Food orders + Parcel orders + Shipping + Passenger (today & total) */
+/* Total Orders = Food orders + Parcel orders + Shipping + Passenger (for sellers, only their food orders) */
 $orders_today_kpi = $food_today_kpi + $parcel_today_kpi + $shipping_today_kpi + $passenger_today_kpi;
 $orders_total_kpi = $food_total_kpi + $parcel_total_kpi + $shipping_total_kpi + $passenger_total_kpi;
 $orders_kpi = $orders_today_kpi;
@@ -179,11 +193,14 @@ $orders_kpi = $orders_today_kpi;
 /* Delivery Boys KPI - total / online / offline (zone filtered)
    Source of truth: delivery_boys.active_status, set by the delivery boy app
    via delivery-boy/api/api-v1.php (accesskey=90336&id=<id>&delivery_boy_status=1) */
-$db->sql("SELECT COUNT(*) AS total_boys_kpi, COALESCE(SUM(active_status='true'),0) AS online_boys_kpi, COALESCE(SUM(active_status='false'),0) AS offline_boys_kpi FROM delivery_boys WHERE 1=1 ".$zone_where);
-$res_db_kpi = $db->getResult();
-$boys_total_kpi = isset($res_db_kpi[0]['total_boys_kpi']) ? (int)$res_db_kpi[0]['total_boys_kpi'] : 0;
-$boys_online_kpi = isset($res_db_kpi[0]['online_boys_kpi']) ? (int)$res_db_kpi[0]['online_boys_kpi'] : 0;
-$boys_offline_kpi = isset($res_db_kpi[0]['offline_boys_kpi']) ? (int)$res_db_kpi[0]['offline_boys_kpi'] : 0;
+$boys_total_kpi = $boys_online_kpi = $boys_offline_kpi = 0;
+if(!$is_seller){
+	$db->sql("SELECT COUNT(*) AS total_boys_kpi, COALESCE(SUM(active_status='true'),0) AS online_boys_kpi, COALESCE(SUM(active_status='false'),0) AS offline_boys_kpi FROM delivery_boys WHERE 1=1 ".$zone_where);
+	$res_db_kpi = $db->getResult();
+	$boys_total_kpi = isset($res_db_kpi[0]['total_boys_kpi']) ? (int)$res_db_kpi[0]['total_boys_kpi'] : 0;
+	$boys_online_kpi = isset($res_db_kpi[0]['online_boys_kpi']) ? (int)$res_db_kpi[0]['online_boys_kpi'] : 0;
+	$boys_offline_kpi = isset($res_db_kpi[0]['offline_boys_kpi']) ? (int)$res_db_kpi[0]['offline_boys_kpi'] : 0;
+}
 ?>
 <style>
 .row.storeswitch {

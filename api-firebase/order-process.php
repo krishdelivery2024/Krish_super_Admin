@@ -540,16 +540,28 @@ if (isset($_POST['place_order']) && isset($_POST['user_id']) && !empty($_POST['p
 
 	}
 
-	$user_wallet_balance = $function->get_wallet_balance($user_id);
-
-	if ($user_wallet_balance >= $wallet_balance && $user_wallet_balance != 0 && $wallet_used == 'true') {
-
-		// $new_balance = ($user_wallet_balance - $final_total);
-		$new_balance = $total_amount > $user_wallet_balance ? 0 : $user_wallet_balance - $total_amount;
-		$function->update_wallet_balance($new_balance, $user_id);
-		$wallet_txn_id = $function->add_wallet_transaction($user_id, 'debit', $wallet_balance, 'Used against Order Placement');
+	$user_wallet_balance = (float)$function->get_wallet_balance($user_id);
+	$wallet_applied = 0.0;
+	if ($wallet_used == 'true' && $user_wallet_balance > 0 && $wallet_balance > 0) {
+		// Client sends final_total already reduced by wallet; gross = final_total + requested wallet.
+		$gross_payable = max(0.0, (float)$final_total + (float)$wallet_balance);
+		$wallet_applied = min((float)$wallet_balance, $user_wallet_balance, $gross_payable);
+		if ($wallet_applied > 0) {
+			$new_balance = $user_wallet_balance - $wallet_applied;
+			if ($new_balance < 0) { $new_balance = 0; }
+			$function->update_wallet_balance($new_balance, $user_id);
+			$wallet_txn_id = $function->add_wallet_transaction($user_id, 'debit', $wallet_applied, 'Used against Order Placement');
+			$wallet_balance = $wallet_applied;
+			$wallet_used = 'true';
+			// Ensure final_total reflects wallet deduction (source of truth)
+			$final_total = max(0.0, $gross_payable - $wallet_applied);
+		} else {
+			$wallet_used = false;
+			$wallet_balance = 0;
+		}
 	} else {
 		$wallet_used = false;
+		$wallet_balance = 0;
 	}
 
 	// Platform and convenience fee come from the zone the order is delivered to.
@@ -1146,9 +1158,12 @@ if (isset($_POST['update_order_item_status']) && isset($_POST['order_item_id']))
 			$currentStatus = $postStatus;
 			$data = array(
 				'status' => $db->escapeString(json_encode($status)),
-				'active_status' => $currentStatus,
-				'cancelled_by' => $cancelled_by
+				'active_status' => $currentStatus
 			);
+			$db->sql("SHOW COLUMNS FROM `order_items` LIKE 'cancelled_by'");
+			if (!empty($db->getResult())) {
+				$data['cancelled_by'] = $cancelled_by;
+			}
 
 			$db->update('order_items', $data, 'id=' . $order_item_id);
 			$db->getResult();
@@ -1165,7 +1180,9 @@ if (isset($_POST['update_order_item_status']) && isset($_POST['order_item_id']))
 
 			if ($cancelled == $total) {
 
-				if ($res_order[0]['payment_method'] != 'cod' && $res_order[0]['payment_method'] != 'COD') {
+				$pmLower = strtolower(trim((string)($res_order[0]['payment_method'] ?? '')));
+				$isCodPm = ($pmLower === 'cod' || $pmLower === 'cash on delivery' || strpos($pmLower, 'cod') === 0);
+				if (!$isCodPm) {
 					/* update user's wallet */
 					$user_id = $res_order[0]['user_id'];
 					$total_amount = $result[0]['sub_total'] + $res_order[0]['delivery_charge'];
@@ -1180,13 +1197,13 @@ if (isset($_POST['update_order_item_status']) && isset($_POST['order_item_id']))
 
 					$function->update_wallet_balance($new_balance, $user_id);
 
-					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $total_amount, 'Balance credited against item cancellation.');
+					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $total_amount, 'Refund for cancelled order #' . $order_id . ' (' . ($cancelled_by ?? 'Customer') . ').');
 				} elseif ($res_order[0]['wallet_balance'] != 0) {
 					$user_id = $res_order[0]['user_id'];
 					$user_wallet_balance = $function->get_wallet_balance($user_id);
 					$new_balance = ($user_wallet_balance + $res_order[0]['wallet_balance']);
 					$function->update_wallet_balance($new_balance, $user_id);
-					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $res_order[0]['wallet_balance'], 'Balance credited against item cancellation.');
+					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $res_order[0]['wallet_balance'], 'Wallet refund for cancelled order #' . $order_id . ' (' . ($cancelled_by ?? 'Customer') . ').');
 				}
 
 				$data_order = array(
@@ -1194,25 +1211,31 @@ if (isset($_POST['update_order_item_status']) && isset($_POST['order_item_id']))
 					'active_status' => $currentStatus
 				);
 				if ($currentStatus == 'cancelled' && !empty($cancelled_by)) {
-					$data_order['cancelled_by'] = $cancelled_by;
+					$db->sql("SHOW COLUMNS FROM `orders` LIKE 'cancelled_by'");
+					$hasCancelledBy = $db->getResult();
+					if (!empty($hasCancelledBy)) {
+						$data_order['cancelled_by'] = $cancelled_by;
+					}
 				}
 				$db->update('orders', $data_order, 'id=' . $order_id);
 				$db->getResult();
 
 			} else {
 
-				if ($res_order[0]['payment_method'] != 'cod' && $res_order[0]['payment_method'] != 'COD') {
+				$pmLower = strtolower(trim((string)($res_order[0]['payment_method'] ?? '')));
+				$isCodPm = ($pmLower === 'cod' || $pmLower === 'cash on delivery' || strpos($pmLower, 'cod') === 0);
+				if (!$isCodPm) {
 					$user_id = $res_order[0]['user_id'];
 					$user_wallet_balance = $function->get_wallet_balance($user_id);
 					$new_balance = ($user_wallet_balance + $result[0]['sub_total']);
 					$function->update_wallet_balance($new_balance, $user_id);
-					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $result[0]['sub_total'], 'Balance credited against item cancellation.');
+					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $result[0]['sub_total'], 'Refund for cancelled item (Order #' . $order_id . ', ' . ($cancelled_by ?? 'Customer') . ').');
 				} elseif ($res_order[0]['wallet_balance'] != 0) {
 					$user_id = $res_order[0]['user_id'];
 					$user_wallet_balance = $function->get_wallet_balance($user_id);
 					$new_balance = ($user_wallet_balance + $res_order[0]['wallet_balance']);
 					$function->update_wallet_balance($new_balance, $user_id);
-					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $res_order[0]['wallet_balance'], 'Balance credited against item cancellation.');
+					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $res_order[0]['wallet_balance'], 'Wallet refund for cancelled order #' . $order_id . ' (' . ($cancelled_by ?? 'Customer') . ').');
 				}
 			}
 
@@ -1426,9 +1449,12 @@ if (isset($_POST['update_order_item_status1']) && isset($_POST['order_item_id'])
 			$currentStatus = $postStatus;
 			$data = array(
 				'status' => $db->escapeString(json_encode($status)),
-				'active_status' => $currentStatus,
-				'cancelled_by' => $cancelled_by
+				'active_status' => $currentStatus
 			);
+			$db->sql("SHOW COLUMNS FROM `order_items` LIKE 'cancelled_by'");
+			if (!empty($db->getResult())) {
+				$data['cancelled_by'] = $cancelled_by;
+			}
 			$db->update('order_items', $data, 'id=' . $order_item_id);
 			$db->getResult();
 
@@ -1440,7 +1466,9 @@ if (isset($_POST['update_order_item_status1']) && isset($_POST['order_item_id'])
 			$cancelled = $db->numRows();
 			if ($cancelled == $total) {
 				// print_r($res_order);
-				if ($res_order[0]['payment_method'] != 'cod' && $res_order[0]['payment_method'] != 'COD') {
+				$pmLower = strtolower(trim((string)($res_order[0]['payment_method'] ?? '')));
+				$isCodPm = ($pmLower === 'cod' || $pmLower === 'cash on delivery' || strpos($pmLower, 'cod') === 0);
+				if (!$isCodPm) {
 					/* update user's wallet */
 					$user_id = $res_order[0]['user_id'];
 					$total_amount = $res_order[0]['total'] + $res_order[0]['delivery_charge'] + $res_order[0]['tax_amount'];
@@ -1449,7 +1477,7 @@ if (isset($_POST['update_order_item_status1']) && isset($_POST['order_item_id'])
 					// return false;
 					$function->update_wallet_balance($new_balance, $user_id);
 					/* add wallet transaction */
-					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $total_amount, 'Balance credited against item cancellation.');
+					$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $total_amount, 'Refund for cancelled order #' . $order_id . ' (' . ($cancelled_by ?? 'Customer') . ').');
 				} else {
 					if ($res_order[0]['wallet_balance'] != 0) {
 						/* update user's wallet */
@@ -1460,7 +1488,7 @@ if (isset($_POST['update_order_item_status1']) && isset($_POST['order_item_id'])
 						// echo $new_balance;
 						$function->update_wallet_balance($new_balance, $user_id);
 						/* add wallet transaction */
-						$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $res_order[0]['wallet_balance'], 'Balance credited against item cancellation.');
+						$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $res_order[0]['wallet_balance'], 'Wallet refund for cancelled order #' . $order_id . ' (' . ($cancelled_by ?? 'Customer') . ').');
 					}
 
 				}
@@ -1470,7 +1498,10 @@ if (isset($_POST['update_order_item_status1']) && isset($_POST['order_item_id'])
 					'active_status' => $currentStatus
 				);
 				if ($currentStatus == 'cancelled' && !empty($cancelled_by)) {
-					$data_order['cancelled_by'] = $cancelled_by;
+					$db->sql("SHOW COLUMNS FROM `orders` LIKE 'cancelled_by'");
+					if (!empty($db->getResult())) {
+						$data_order['cancelled_by'] = $cancelled_by;
+					}
 				}
 				$db->update('orders', $data_order, 'id=' . $order_id);
 				$db->getResult();
@@ -1481,7 +1512,7 @@ if (isset($_POST['update_order_item_status1']) && isset($_POST['order_item_id'])
 				// echo $new_balance." - ".$user_id;die;
 				$function->update_wallet_balance($new_balance, $user_id);
 				/* add wallet transaction */
-				$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $result[0]['sub_total'], 'Balance credited against item cancellation.');
+				$wallet_txn_id = $function->add_wallet_transaction($user_id, 'credit', $result[0]['sub_total'], 'Refund for cancelled item (Order #' . $order_id . ', ' . ($cancelled_by ?? 'Customer') . ').');
 			}
 
 			$response['error'] = false;
@@ -2011,10 +2042,13 @@ if (isset($_POST['update_order_status']) && isset($_POST['id'])) {
 				$status[] = array('cancelled', date("d-m-Y h:i:sa"), $cancelled_by);
 				$data = array(
 					'status' => $db->escapeString(json_encode($status)),
-					'cancelled_by' => $cancelled_by,
 				);
 			} else {
-				$data = array('cancelled_by' => $cancelled_by);
+				$data = array();
+			}
+			$db->sql("SHOW COLUMNS FROM `orders` LIKE 'cancelled_by'");
+			if (!empty($db->getResult()) && !empty($cancelled_by)) {
+				$data['cancelled_by'] = $cancelled_by;
 			}
 			$db->update('orders', $data, 'id=' . $id);
 			$db->getResult();
@@ -2024,8 +2058,11 @@ if (isset($_POST['update_order_status']) && isset($_POST['id'])) {
 					$item_data = array(
 						'status' => $db->escapeString(json_encode($status)),
 						'active_status' => 'cancelled',
-						'cancelled_by' => $cancelled_by,
 					);
+					$db->sql("SHOW COLUMNS FROM `order_items` LIKE 'cancelled_by'");
+					if (!empty($db->getResult())) {
+						$item_data['cancelled_by'] = $cancelled_by;
+					}
 					$db->update('order_items', $item_data, 'id=' . $item['id']);
 					$db->getResult();
 				}
@@ -2181,7 +2218,10 @@ if (isset($_POST['update_order_status']) && isset($_POST['id'])) {
 			'active_status' => $currentStatus
 		);
 		if ($currentStatus == 'cancelled' && !empty($cancelled_by)) {
-			$final_status['cancelled_by'] = $cancelled_by;
+			$db->sql("SHOW COLUMNS FROM `orders` LIKE 'cancelled_by'");
+			if (!empty($db->getResult())) {
+				$final_status['cancelled_by'] = $cancelled_by;
+			}
 		}
 		//$db->update('order_items',$final_status,'order_id='.$id);
 		if ($db->update('orders', $final_status, 'id=' . $id)) {// Table name, column names and respective values
@@ -2190,10 +2230,13 @@ if (isset($_POST['update_order_status']) && isset($_POST['id'])) {
 			if ($postStatus == 'cancelled') {
 				$response['message'] = "Order has been cancelled!";
 				if (isset($refund_info) && $refund_info['status'] == 'success') {
-					$response['message'] = "Order has been cancelled! Refund of Rs. " . number_format($refund_info['amount'], 2) . " has been initiated to your payment account.";
+					$refundAmt = isset($refund_info['amount']) ? (float)$refund_info['amount'] : 0;
+					$response['message'] = $refundAmt > 0
+						? "Order has been cancelled! Refund of Rs. " . number_format($refundAmt, 2) . " has been credited to your wallet."
+						: "Order has been cancelled!";
 					$response['refund_status'] = 'success';
-					$response['refund_id'] = $refund_info['refund_id'];
-					$response['refund_amount'] = $refund_info['amount'];
+					$response['refund_id'] = isset($refund_info['refund_id']) ? $refund_info['refund_id'] : null;
+					$response['refund_amount'] = $refundAmt;
 				} elseif (isset($refund_info) && $refund_info['status'] == 'already_refunded') {
 					$response['message'] = "Order has been cancelled! Payment was already refunded.";
 					$response['refund_status'] = 'already_refunded';

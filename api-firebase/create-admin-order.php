@@ -132,7 +132,7 @@ if ($action == 'get_products_by_seller') {
         exit;
     }
 
-    $sql = "SELECT p.id as product_id, p.name as product_name, p.image, p.status as product_status,
+    $sql = "SELECT p.id as product_id, p.name as product_name, p.image, p.status as product_status, p.available_time,
                    pv.id as variant_id, pv.type, pv.measurement, pv.price, pv.discounted_price, 
                    pv.vendor_price, pv.stock, pv.serve_for, pv.is_offer, pv.offer_price,
                    COALESCE(u.short_code, u.name, '') as unit_name
@@ -156,10 +156,13 @@ if ($action == 'get_products_by_seller') {
         $pid = $r['product_id'];
         if (!isset($products[$pid])) {
             $img = !empty($r['image']) ? $r['image'] : '';
+            $avail_info = $function->get_meal_availability_info(isset($r['available_time']) ? $r['available_time'] : '');
             $products[$pid] = array(
                 'product_id' => $r['product_id'],
                 'product_name' => $r['product_name'],
                 'image' => $img,
+                'available_now' => $avail_info['available_now'],
+                'available_now_label' => $avail_info['label'],
                 'variants' => array()
             );
         }
@@ -191,7 +194,16 @@ if ($action == 'get_products_by_seller') {
         );
     }
 
-    echo json_encode(array('error' => false, 'products' => array_values($products)));
+    // Keep all products for admin (show unavailable with label), but put currently-available items first.
+    $list = array_values($products);
+    usort($list, function ($a, $b) {
+        $aa = !empty($a['available_now']) ? 1 : 0;
+        $bb = !empty($b['available_now']) ? 1 : 0;
+        if ($aa !== $bb) return $bb - $aa;
+        return strcasecmp((string)($a['product_name'] ?? ''), (string)($b['product_name'] ?? ''));
+    });
+
+    echo json_encode(array('error' => false, 'products' => $list, 'server_time' => date('H:i')));
     exit;
 }
 

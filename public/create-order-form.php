@@ -2036,7 +2036,14 @@ $(document).ready(function(){
             html += '  <div style="display:flex;align-items:flex-start;">';
             html += imgHtml;
             html += '    <div style="flex-grow:1;">';
-            html += '      <strong style="font-size:14px;color:#222;">' + escapeHtml(p.product_name) + '</strong>';
+            var availBadge = '';
+            if (p.available_now === false) {
+                var lbl = p.available_now_label ? escapeHtml(p.available_now_label) : 'Not available now';
+                availBadge = ' <span class="label label-default" style="font-size:9px;background:#9e9e9e;margin-left:4px;">' + lbl + '</span>';
+            } else if (p.available_now_label) {
+                availBadge = ' <span class="label label-success" style="font-size:9px;margin-left:4px;">' + escapeHtml(p.available_now_label) + '</span>';
+            }
+            html += '      <strong style="font-size:14px;color:#222;">' + escapeHtml(p.product_name) + '</strong>' + availBadge;
             
             // Variants
             if(p.variants && p.variants.length > 0){
