@@ -58,6 +58,8 @@ $total_price 	= (isset($_POST['total_price']))?$db->escapeString($fn->xss_clean(
 $payment_status = (isset($_POST['payment_status']))?$db->escapeString($fn->xss_clean($_POST['payment_status'])):"pending";
 $payment_method = (isset($_POST['payment_method']))?$db->escapeString($fn->xss_clean($_POST['payment_method'])):"razorpay";
 $payment_id 	= (isset($_POST['payment_id']))?$db->escapeString($fn->xss_clean($_POST['payment_id'])):"";
+$wallet_used 	= (isset($_POST['wallet_used']) && ($_POST['wallet_used'] === '1' || $_POST['wallet_used'] === 'true' || $_POST['wallet_used'] === 1)) ? true : false;
+$wallet_balance_req = (isset($_POST['wallet_balance']) && is_numeric($_POST['wallet_balance'])) ? (float)$_POST['wallet_balance'] : 0.0;
 $pickup_location = (isset($_POST['pickup_location']))?$db->escapeString($fn->xss_clean($_POST['pickup_location'])):"";
 $pickup_lat 	= (isset($_POST['pickup_lat']))?$db->escapeString($fn->xss_clean($_POST['pickup_lat'])):"";
 $pickup_lng 	= (isset($_POST['pickup_lng']))?$db->escapeString($fn->xss_clean($_POST['pickup_lng'])):"";
@@ -282,6 +284,33 @@ $gst = $zone_fees['gst'];
 $grand_total = $zone_fees['grand_total'];
 $request_db_commission = isset($sys_settings['delivery_boy_commission']) && $sys_settings['delivery_boy_commission'] !== '' ? floatval($sys_settings['delivery_boy_commission']) : 5.0;
 
+// Wallet (optional): cap by requested/available/gross, deduct and reduce payable grand_total.
+$wallet_applied = 0.0;
+if ($wallet_used && $wallet_balance_req > 0 && $user_id > 0) {
+	$user_wallet_balance = (float)$fn->get_wallet_balance($user_id);
+	$wallet_applied = min((float)$wallet_balance_req, $user_wallet_balance, (float)$grand_total);
+	if ($wallet_applied > 0) {
+		$new_balance = $user_wallet_balance - $wallet_applied;
+		$fn->update_wallet_balance($new_balance, $user_id);
+		$fn->add_wallet_transaction($user_id, 'debit', $wallet_applied, 'Used against parcel request', 1);
+		$grand_total = max(0.0, (float)$grand_total - $wallet_applied);
+		$pm = strtolower((string)$payment_method);
+		if ($grand_total <= 0.01) {
+			$grand_total = 0.0;
+			$payment_method = 'Wallet';
+			$payment_status = 'paid';
+		} elseif (strpos($pm, 'cod') !== false || strpos($pm, 'cash') !== false) {
+			$payment_method = 'COD + Wallet';
+		} elseif (strpos($pm, 'razor') !== false || strpos($pm, 'online') !== false) {
+			$payment_method = 'Razorpay + Wallet';
+		} else {
+			$payment_method = $payment_method . ' + Wallet';
+		}
+	} else {
+		$wallet_applied = 0.0;
+	}
+}
+
 $data = array(
 	'user_id' 		=> $user_id,
 	'item_type_id' 	=> $item_type_id,
@@ -297,6 +326,8 @@ $data = array(
 	'delivery_boy_commission' => $request_db_commission,
 	'gst' 			=> $gst,
 	'grand_total' 	=> $grand_total,
+	'wallet_balance' => $wallet_applied,
+	'wallet_used' 	=> ($wallet_applied > 0 ? 1 : 0),
 	'payment_status'=> $payment_status,
 	'payment_method'=> $payment_method,
 	'payment_id' 	=> $payment_id,

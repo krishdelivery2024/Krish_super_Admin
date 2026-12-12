@@ -3355,7 +3355,7 @@ public function get_permissions($id){
             return array('status' => 'failed', 'is_online' => false, 'message' => 'Invalid parcel order ID');
         }
 
-        $this->db->sql("SELECT id, user_id, grand_total, total_price, payment_method, payment_status, payment_id, status FROM parcel_requests WHERE id = $order_id LIMIT 1");
+        $this->db->sql("SELECT id, user_id, grand_total, total_price, payment_method, payment_status, payment_id, status, wallet_balance FROM parcel_requests WHERE id = $order_id LIMIT 1");
         $res = $this->db->getResult();
         if (empty($res)) {
             return array('status' => 'failed', 'is_online' => false, 'message' => 'Parcel order not found');
@@ -3363,51 +3363,61 @@ public function get_permissions($id){
 
         $order = $res[0];
         $user_id = (int)$order['user_id'];
-        $pm = strtolower(trim($order['payment_method']));
-        $p_status = strtolower(trim($order['payment_status']));
-        $is_cod = ($pm === 'cod' || $pm === 'cash on delivery');
+        $pm = strtolower(trim((string)$order['payment_method']));
+        $p_status = strtolower(trim((string)$order['payment_status']));
+        $is_cod = ($pm === 'cod' || $pm === 'cash on delivery' || strpos($pm, 'cod') === 0);
         $is_wallet = ($pm === 'wallet');
+        $wallet_portion = (!empty($order['wallet_balance']) && (float)$order['wallet_balance'] > 0) ? (float)$order['wallet_balance'] : 0.0;
+        $order_total = (float)$order['grand_total'];
+        if ($order_total <= 0) {
+            $order_total = (float)$order['total_price'];
+        }
+        $paid_total = $order_total;
+        if ($is_wallet || $wallet_portion >= $order_total) {
+            $paid_total = max($wallet_portion, $order_total);
+        } else {
+            $paid_total = $wallet_portion + max(0.0, $order_total);
+        }
 
-        // COD orders: no online refund needed
+        $refund_to_wallet = 0.0;
         if ($is_cod) {
-            return array(
-                'status' => 'skipped',
-                'is_online' => false,
-                'amount' => 0,
-                'message' => 'Cash on Delivery parcel order; no online refund required.'
-            );
+            $refund_to_wallet = $wallet_portion;
+        } elseif ($p_status === 'paid' || $is_wallet || $wallet_portion > 0) {
+            $refund_to_wallet = $paid_total;
         }
 
-        // If not paid, no refund needed
-        if ($p_status !== 'paid') {
-            return array(
-                'status' => 'skipped',
-                'is_online' => false,
-                'amount' => 0,
-                'message' => 'Parcel order was not paid; no refund required.'
-            );
-        }
-
-        // Pure wallet payment
-        if ($is_wallet) {
-            $order_total = (float)$order['grand_total'];
-            if ($order_total <= 0) {
-                $order_total = (float)$order['total_price'];
+        if ($refund_to_wallet > 0) {
+            // Guard against duplicate wallet refunds for same parcel order
+            $this->db->sql("SELECT id FROM wallet_transactions WHERE user_id = '$user_id' AND type = 'credit' AND message LIKE '%cancelled Parcel Order #" . $order_id . "%' LIMIT 1");
+            $existing = $this->db->getResult();
+            if (!empty($existing)) {
+                return array(
+                    'status' => 'already_refunded',
+                    'is_online' => false,
+                    'is_wallet' => true,
+                    'amount' => $refund_to_wallet,
+                    'message' => 'Parcel order amount already refunded to wallet balance.'
+                );
             }
-            if ($order_total > 0) {
-                $current_bal = $this->get_wallet_balance($user_id);
-                $new_bal = $current_bal + $order_total;
-                $this->update_wallet_balance($new_bal, $user_id);
-                $this->add_wallet_transaction($user_id, 'credit', $order_total, 'Full parcel order amount refunded to wallet against cancellation of Parcel Order #'.$order_id);
-            }
+            $current_bal = (float)$this->get_wallet_balance($user_id);
+            $new_bal = $current_bal + $refund_to_wallet;
+            $this->update_wallet_balance($new_bal, $user_id);
+            $this->add_wallet_transaction($user_id, 'credit', $refund_to_wallet, 'Refund credited to wallet for cancelled Parcel Order #' . $order_id);
             return array(
                 'status' => 'success',
                 'is_online' => false,
                 'is_wallet' => true,
-                'amount' => $order_total,
+                'amount' => $refund_to_wallet,
                 'message' => 'Parcel order amount refunded to wallet balance.'
             );
         }
+
+        return array(
+            'status' => 'skipped',
+            'is_online' => false,
+            'amount' => 0,
+            'message' => $is_cod ? 'Cash on Delivery parcel order; no online refund required.' : 'Parcel order was not paid; no refund required.'
+        );
 
         // Online payment (Razorpay):
         // 1. Check if already refunded or currently processing in transactions table

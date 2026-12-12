@@ -3206,7 +3206,9 @@ if (isset($_GET['table']) && $_GET['table'] == 'shipping_requests') {
 		}
 		$tempRow['helpers'] = ($row['helper_count'] > 0) ? '<span class="label label-info"><i class="fa fa-users"></i> ' . $row['helper_count'] . ' Helper(s)</span><br/><small>&#8377; ' . number_format((float) $row['helper_charge'], 2) . '</small>' : '<span class="text-muted">No Helper</span>';
 		$tempRow['distance_km'] = !empty($row['distance_km']) ? $row['distance_km'] . ' km' : '-';
+		$walletUsed = isset($row['wallet_balance']) ? (float)$row['wallet_balance'] : 0;
 		$tempRow['total_price'] = '<strong>&#8377; ' . number_format((float) $row['grand_total'], 2) . '</strong><br/><small class="text-muted">Net: &#8377; ' . $row['total_price'] . '</small>';
+		if ($walletUsed > 0) { $tempRow['total_price'] .= "<br><small class='text-success'>Wallet: &#8377; " . number_format($walletUsed,2) . "</small>"; }
 
 		$tempRow['payment_method'] = format_parcel_payment_mode($row);
 
@@ -3318,7 +3320,9 @@ if (isset($_GET['table']) && $_GET['table'] == 'parcel_requests') {
 		$tempRow['distance_km'] = !empty($row['distance_km']) ? $row['distance_km'] : '-';
 		$tempRow['base_price'] = '&#8377; ' . ($row['base_price'] > 0 ? $row['base_price'] : '0.00');
 		$tempRow['per_km_price'] = '&#8377; ' . ($row['per_km_price'] > 0 ? $row['per_km_price'] : '0.00');
-		$tempRow['total_price'] = '&#8377; ' . ($row['total_price'] > 0 ? $row['total_price'] : '0.00');
+		$walletUsed = isset($row['wallet_balance']) ? (float)$row['wallet_balance'] : 0;
+		$tempRow['total_price'] = '&#8377; ' . ($row['grand_total'] > 0 ? $row['grand_total'] : ($row['total_price'] > 0 ? $row['total_price'] : '0.00'));
+		if ($walletUsed > 0) { $tempRow['total_price'] .= "<br><small class='text-success'>Wallet: &#8377; " . number_format($walletUsed,2) . "</small>"; }
 		$tempRow['payment_method'] = format_parcel_payment_mode($row);
 		$payment_status = strtolower(trim((string)$row['payment_status']));
 		$row_status_chk = strtolower(trim((string)$row['status']));
@@ -3485,8 +3489,9 @@ if (isset($_GET['table']) && $_GET['table'] == 'passenger_rides') {
 		$tempRow['driver_commission'] = ($row['delivery_boy_id'] > 0)
 			? '<span class="text-success" style="font-weight:600;">&#8377; ' . number_format($comm_rate, 2) . '</span>'
 			: '<span class="text-muted">-</span>';
-		$tempRow['total_price'] = '<strong>&#8377; ' . number_format($grand_tot, 2) . '</strong><br/><small class="text-muted">Trip: &#8377;' . number_format($trip_fare, 2) . '</small>';
-		$tempRow['grand_total'] = '<strong>&#8377; ' . number_format($grand_tot, 2) . '</strong>';
+		$walletUsed = isset($row['wallet_balance']) ? (float)$row['wallet_balance'] : 0;
+		$tempRow['total_price'] = '<strong>&#8377; ' . number_format($grand_tot, 2) . '</strong><br/><small class="text-muted">Trip: &#8377;' . number_format($trip_fare, 2) . '</small>' . ($walletUsed>0 ? "<br><small class='text-success'>Wallet: &#8377; " . number_format($walletUsed,2) . "</small>" : "");
+		$tempRow['grand_total'] = '<strong>&#8377; ' . number_format($grand_tot, 2) . '</strong>' . ($walletUsed>0 ? "<br><small class='text-success'>Wallet: &#8377; " . number_format($walletUsed,2) . "</small>" : "");
 
 		$tempRow['otp'] = !empty($row['otp']) ? '<span class="label label-warning" style="font-size:13px;letter-spacing:1px;font-weight:bold;">' . $row['otp'] . '</span>' : '-';
 		$tempRow['driver_name'] = !empty($row['delivery_boy_name']) ? '<span class="label label-primary"><i class="fa fa-user"></i> ' . $row['delivery_boy_name'] . '</span><br/><small class="text-muted">' . $row['delivery_boy_mobile'] . '</small>' : '<span class="label label-default">Unassigned</span>';

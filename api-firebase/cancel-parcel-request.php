@@ -72,12 +72,14 @@ $refund_info = $fn->refund_parcel_payment($order_id);
 $response['error'] = false;
 $response['message'] = "Parcel order cancelled successfully.";
 if (isset($refund_info) && $refund_info['status'] == 'success') {
-    $response['message'] = "Parcel order has been cancelled! Refund of Rs. " . number_format($refund_info['amount'], 2) . " has been initiated to your payment account.";
+    $response['message'] = !empty($refund_info['is_wallet'])
+        ? "Parcel order has been cancelled! Refund of Rs. " . number_format($refund_info['amount'], 2) . " has been credited to your wallet."
+        : "Parcel order has been cancelled! Refund of Rs. " . number_format($refund_info['amount'], 2) . " has been initiated to your payment account.";
     $response['refund_status'] = 'success';
-    $response['refund_id'] = $refund_info['refund_id'];
+    $response['refund_id'] = isset($refund_info['refund_id']) ? $refund_info['refund_id'] : '';
     $response['refund_amount'] = $refund_info['amount'];
 } elseif (isset($refund_info) && $refund_info['status'] == 'already_refunded') {
-    $response['message'] = "Parcel order has been cancelled! Payment was already refunded.";
+    $response['message'] = !empty($refund_info['is_wallet']) ? "Parcel order has been cancelled! Refund was already credited to your wallet." : "Parcel order has been cancelled! Payment was already refunded.";
     $response['refund_status'] = 'already_refunded';
     $response['refund_amount'] = isset($refund_info['amount']) ? $refund_info['amount'] : 0;
 } elseif (isset($refund_info) && $refund_info['status'] == 'failed' && !empty($refund_info['is_online'])) {
