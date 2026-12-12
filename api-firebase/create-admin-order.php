@@ -1128,7 +1128,7 @@ if ($action == 'place_admin_service_order') {
         'otp' => $otp,
         'zone_id' => $zone_id,
         'created_at' => date('Y-m-d H:i:s'),
-        'dispatch_expires_at' => ($status == 'searching') ? date('Y-m-d H:i:s', time() + 60) : 'NULL'
+        'dispatch_expires_at' => ($status == 'searching') ? date('Y-m-d H:i:s', time() + 60) : date('Y-m-d H:i:s')
     );
 
     $db->insert('parcel_requests', $insert_data);
