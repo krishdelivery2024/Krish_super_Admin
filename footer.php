@@ -192,6 +192,201 @@ $is_restricted_seller_footer = ($is_seller_footer && !$is_admin_mode_footer);
         });
     </script>
 <?php } ?>
+<?php if (!$is_seller_footer && isset($page) && in_array($page, array("Parcel Requests", "Shipping Requests", "Passenger Rides", "Orders", "Home", "Customers", "Edit Customer"), true)) { ?>
+    <style>
+        #editParcelServiceModal {
+            z-index: 1060 !important;
+            pointer-events: auto !important;
+        }
+        #editParcelServiceModal .modal-dialog {
+            z-index: 1061 !important;
+            position: relative;
+            pointer-events: auto !important;
+        }
+        #editParcelServiceModal .modal-content {
+            background-color: #fff !important;
+            pointer-events: auto !important;
+        }
+    </style>
+    <!-- Modal for Admin to assign driver & change status of Parcel, Shipping, and Passenger Ride orders -->
+    <div class="modal fade" id="editParcelServiceModal" tabindex="-1" role="dialog" aria-labelledby="editParcelServiceModalLabel">
+        <div class="modal-dialog" role="document">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                    <h4 class="modal-title" id="editParcelServiceModalLabel"><i class="fa fa-pencil-square-o"></i> Assign Driver &amp; Change Status</h4>
+                </div>
+                <form id="quick_update_parcel_service_form">
+                    <div class="modal-body">
+                        <input type="hidden" name="id" id="parcel_modal_order_id">
+                        <input type="hidden" name="update_parcel_request_status" value="1">
+
+                        <div class="form-group">
+                            <label>Booking:</label>
+                            <span id="parcel_modal_order_id_display" class="label label-primary" style="font-size:14px;"></span>
+                            <span id="parcel_modal_service_badge" class="label label-info" style="font-size:12px;margin-left:6px;"></span>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="parcel_modal_status">Status <span class="text-danger">*</span></label>
+                            <select name="status" id="parcel_modal_status" class="form-control" required></select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="parcel_modal_delivery_boy_id">Assign Delivery Boy / Driver</label>
+                            <select name="delivery_boy_id" id="parcel_modal_delivery_boy_id" class="form-control">
+                                <option value="">Unassigned (Broadcast / Keep Pending)</option>
+                                <?php
+                                $sql_p_boys = "SELECT id, name, mobile, service_type, vehicle_type, active_status FROM delivery_boys WHERE status=1 AND name <> 'dunzo' ORDER BY name ASC";
+                                $db->sql($sql_p_boys);
+                                $res_p_boys = $db->getResult();
+                                if (!empty($res_p_boys)) {
+                                    foreach ($res_p_boys as $pb) {
+                                        $pb_label = $pb['name'];
+                                        if (!empty($pb['mobile'])) {
+                                            $pb_label .= ' (' . $pb['mobile'] . ')';
+                                        }
+                                        $meta_parts = array();
+                                        if (!empty($pb['service_type'])) {
+                                            $meta_parts[] = $pb['service_type'];
+                                        }
+                                        if (!empty($pb['vehicle_type'])) {
+                                            $meta_parts[] = $pb['vehicle_type'];
+                                        }
+                                        $meta_parts[] = ($pb['active_status'] === 'true') ? 'Online' : 'Offline';
+                                        $pb_label .= ' - ' . implode(' | ', $meta_parts);
+                                        ?>
+                                        <option value="<?= (int) $pb['id'] ?>"><?= htmlspecialchars($pb_label) ?></option>
+                                        <?php
+                                    }
+                                }
+                                ?>
+                            </select>
+                            <small class="text-muted">Selecting a driver while status is Placed/Searching automatically updates status to Accepted / Driver On Way.</small>
+                        </div>
+
+                        <div class="alert alert-warning" id="parcel_modal_otp_hint" style="display:none; padding:8px 12px; margin-bottom:12px;">
+                            <i class="fa fa-key"></i> <strong>Customer OTP:</strong> <code id="parcel_modal_otp_code"></code>
+                        </div>
+
+                        <div id="parcel_modal_result_message" style="display:none;" class="alert"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+                        <button type="submit" id="btn_parcel_modal_save" class="btn btn-primary"><i class="fa fa-check"></i> Update</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <script>
+        (function () {
+            var SERVICE_STATUS_MAP = {
+                parcel: [
+                    { value: 'pending', label: 'Order Placed' },
+                    { value: 'accepted', label: 'Order Accepted' },
+                    { value: 'picked', label: 'Order Picked' },
+                    { value: 'delivered', label: 'Order Delivered' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                ],
+                shipping: [
+                    { value: 'pending', label: 'Order Placed' },
+                    { value: 'accepted', label: 'Driver Assigned' },
+                    { value: 'picked', label: 'Goods Loaded' },
+                    { value: 'delivered', label: 'Delivered' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                ],
+                passenger: [
+                    { value: 'searching', label: 'Searching Driver' },
+                    { value: 'accepted', label: 'Driver On Way' },
+                    { value: 'arrived', label: 'Driver Arrived' },
+                    { value: 'started', label: 'In Progress' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                ]
+            };
+
+            $(document).on('click', '.btn-change-parcel-status', function (e) {
+                e.preventDefault();
+                var orderId = $(this).data('id');
+                var service = String($(this).data('service') || 'parcel').toLowerCase();
+                var currentStatus = String($(this).data('status') || '').toLowerCase();
+                var currentBoy = $(this).data('boy');
+                var otp = String($(this).data('otp') || '').trim();
+
+                if (!SERVICE_STATUS_MAP[service]) {
+                    service = 'parcel';
+                }
+
+                var prefix = (service === 'passenger') ? 'RIDE#' : (service === 'shipping' ? 'S#' : '#');
+                var svcTitle = (service === 'passenger') ? 'Passenger Ride' : (service === 'shipping' ? 'Shipping' : 'Parcel');
+
+                $('#parcel_modal_order_id').val(orderId);
+                $('#parcel_modal_order_id_display').text(prefix + orderId);
+                $('#parcel_modal_service_badge').text(svcTitle);
+
+                var optsHtml = '';
+                SERVICE_STATUS_MAP[service].forEach(function (item) {
+                    optsHtml += '<option value="' + item.value + '">' + item.label + '</option>';
+                });
+                $('#parcel_modal_status').html(optsHtml);
+                if (currentStatus === 'confirmed') currentStatus = 'accepted';
+                if (service === 'passenger' && currentStatus === 'pending') currentStatus = 'searching';
+                if (currentStatus) {
+                    $('#parcel_modal_status').val(currentStatus);
+                }
+
+                $('#parcel_modal_delivery_boy_id').val((currentBoy && parseInt(currentBoy, 10) > 0) ? currentBoy : '');
+
+                if (otp !== '') {
+                    $('#parcel_modal_otp_code').text(otp);
+                    $('#parcel_modal_otp_hint').show();
+                } else {
+                    $('#parcel_modal_otp_hint').hide();
+                }
+
+                $('#parcel_modal_result_message').hide().removeClass('alert-success alert-danger').html('');
+                $('#btn_parcel_modal_save').prop('disabled', false).html('<i class="fa fa-check"></i> Update');
+
+                $('#editParcelServiceModal').appendTo('body').modal('show');
+            });
+
+            $(document).on('submit', '#quick_update_parcel_service_form', function (e) {
+                e.preventDefault();
+                var $btn = $('#btn_parcel_modal_save');
+                $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin"></i> Updating...');
+
+                $.ajax({
+                    url: 'api-firebase/parcel-order-process.php',
+                    type: 'POST',
+                    data: $(this).serialize(),
+                    dataType: 'json',
+                    success: function (resp) {
+                        $btn.prop('disabled', false).html('<i class="fa fa-check"></i> Update');
+                        if (resp && resp.error) {
+                            $('#parcel_modal_result_message').removeClass('alert-success').addClass('alert-danger').html(resp.message).show();
+                        } else {
+                            var msg = (resp && resp.message) ? resp.message : 'Updated successfully!';
+                            $('#parcel_modal_result_message').removeClass('alert-danger').addClass('alert-success').html(msg).show();
+                            setTimeout(function () {
+                                $('#editParcelServiceModal').modal('hide');
+                                ['#parcel_requests_list', '#shipping_requests_list', '#passenger_rides_list', '#order_list'].forEach(function (sel) {
+                                    if ($(sel).length && typeof $(sel).bootstrapTable === 'function') {
+                                        $(sel).bootstrapTable('refresh');
+                                    }
+                                });
+                            }, 900);
+                        }
+                    },
+                    error: function () {
+                        $btn.prop('disabled', false).html('<i class="fa fa-check"></i> Update');
+                        $('#parcel_modal_result_message').removeClass('alert-success').addClass('alert-danger').html('Server error occurred while updating!').show();
+                    }
+                });
+            });
+        })();
+    </script>
+<?php } ?>
 <?php if ($page == "Promo Code") { ?>
     <div class="modal fade" id='editPromoCodeModal' tabindex="-1" role="dialog" aria-labelledby="myLargeModalLabel">
         <div class="modal-dialog modal-md" role="document">

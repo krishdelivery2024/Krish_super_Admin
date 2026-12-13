@@ -22,6 +22,19 @@ include_once('includes/functions.php');
                 <h3 class="box-title">Shipping Bookings</h3>
             </div>
             <div class="box-body table-responsive">
+                <div class="row" style="margin-bottom: 12px;">
+                    <div class="col-md-3 pull-right form-group" style="margin-bottom:0;">
+                        <label for="filter_shipping_status" class="control-label">Filter By Status:</label>
+                        <select id="filter_shipping_status" class="form-control">
+                            <option value="">All Statuses</option>
+                            <option value="pending">Order Placed</option>
+                            <option value="accepted">Driver Assigned</option>
+                            <option value="picked">Goods Loaded</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                    </div>
+                </div>
                 <table class="table table-hover table-striped" data-toggle="table" id="shipping_requests_list"
                     data-url="api-firebase/get-bootstrap-table-data.php?table=shipping_requests"
                     data-page-list="[5, 10, 20, 50, 100, 200]"
@@ -29,7 +42,7 @@ include_once('includes/functions.php');
                     data-side-pagination="server" data-pagination="true"
                     data-search="true" data-trim-on-search="false"
                     data-sort-name="id" data-sort-order="desc"
-                    data-query-params="queryParams_1">
+                    data-query-params="shipping_query_params">
                     <thead>
                         <tr>
                             <th data-field="id" data-sortable="true">Order ID</th>
@@ -55,3 +68,20 @@ include_once('includes/functions.php');
         </div>
     </div>
 </div>
+<script>
+function shipping_query_params(p) {
+    return {
+        status: $('#filter_shipping_status').val(),
+        limit: p.limit,
+        sort: p.sort,
+        order: p.order,
+        offset: p.offset,
+        search: p.search
+    };
+}
+$(document).ready(function() {
+    $('#filter_shipping_status').on('change', function() {
+        $('#shipping_requests_list').bootstrapTable('refresh');
+    });
+});
+</script>

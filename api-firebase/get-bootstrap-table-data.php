@@ -47,6 +47,7 @@ $fn = new custom_functions;
 include_once('../includes/crud.php');
 include_once('../includes/variables.php');
 include_once('order-helper.php');
+include_once('../includes/parcel-order-helper.php');
 $db = new Database();
 $db->connect();
 $config = $fn->get_configurations();
@@ -555,7 +556,14 @@ if (isset($_GET['table']) && $_GET['table'] == 'orders') {
 				$tempRow['sname'] = '<span class="label label-default"><i class="fa fa-cube"></i> Parcel</span>';
 				$tempRow['smobile'] = '-';
 			}
-			$tempRow['operate'] = '<a class="btn btn-xs btn-primary" href="parcel-requests.php" title="View Parcel Requests"><i class="fa fa-eye"></i> View</a>';
+			$tempRow['operate'] = '<a class="btn btn-xs btn-primary" href="parcel-request-status-update.php?id=' . (int)$row['id'] . '" title="View / Update"><i class="fa fa-eye"></i> View</a>';
+			if (!isset($_SESSION['role']) || $_SESSION['role'] != 'seller') {
+				$p_st_raw = strtolower(trim((string) $row['status']));
+				if ($p_st_raw === 'confirmed') {
+					$p_st_raw = 'accepted';
+				}
+				$tempRow['operate'] .= ' <button type="button" class="btn btn-xs btn-info btn-change-parcel-status" data-id="' . (int) $row['id'] . '" data-service="parcel" data-status="' . htmlspecialchars($p_st_raw) . '" data-boy="' . (int) $row['delivery_boy_id'] . '" data-otp="' . htmlspecialchars((string) $row['otp']) . '" title="Assign Driver / Change Status"><i class="fa fa-pencil"></i> Status</button>';
+			}
 			$rows[] = $tempRow;
 		}
 	}
@@ -3162,6 +3170,14 @@ if (isset($_GET['table']) && $_GET['table'] == 'shipping_requests') {
 		$search = $db->escapeString($_GET['search']);
 		$where .= " AND (`pr`.`id` LIKE '%" . $search . "%' OR `pr`.`shipping_vehicle_name` LIKE '%" . $search . "%' OR `pr`.`goods_type` LIKE '%" . $search . "%' OR `pr`.`pickup_location` LIKE '%" . $search . "%' OR `pr`.`drop_location` LIKE '%" . $search . "%' OR `pr`.`sender_name` LIKE '%" . $search . "%' OR `pr`.`recipient_name` LIKE '%" . $search . "%' OR `pr`.`status` LIKE '%" . $search . "%')";
 	}
+	if (!empty($_GET['status'])) {
+		$ship_status_filter = $db->escapeString(trim($_GET['status']));
+		if ($ship_status_filter === 'accepted') {
+			$where .= " AND pr.`status` IN ('accepted','confirmed')";
+		} else {
+			$where .= " AND pr.`status` = '$ship_status_filter'";
+		}
+	}
 	if (!empty($zone_scope_sql)) {
 		$where .= " AND pr.`zone_id`" . $zone_scope_sql;
 	}
@@ -3180,7 +3196,12 @@ if (isset($_GET['table']) && $_GET['table'] == 'shipping_requests') {
 	$rows = array();
 
 	foreach ($res as $row) {
-		$operate = "<a class='btn btn-xs btn-warning' href='parcel-request-status-update.php?id=" . $row['id'] . "&type=shipping' title='Update Status'><i class='fa fa-pencil-square-o'></i> Status</a> ";
+		$s_st_raw = strtolower(trim((string) $row['status']));
+		if ($s_st_raw === 'confirmed') {
+			$s_st_raw = 'accepted';
+		}
+		$operate = "<button type='button' class='btn btn-xs btn-info btn-change-parcel-status' data-id='" . (int) $row['id'] . "' data-service='shipping' data-status='" . htmlspecialchars($s_st_raw) . "' data-boy='" . (int) $row['delivery_boy_id'] . "' data-otp='" . htmlspecialchars((string) $row['otp']) . "' title='Assign Driver / Change Status'><i class='fa fa-pencil'></i> Status</button> ";
+		$operate .= "<a class='btn btn-xs btn-warning' href='parcel-request-status-update.php?id=" . $row['id'] . "&type=shipping' title='Details &amp; Update'><i class='fa fa-eye'></i> View</a> ";
 		$operate .= "<a class='btn btn-xs btn-danger' href='delete-parcel-request.php?id=" . $row['id'] . "&type=shipping' onclick=\"return confirm('Are you sure want to delete this shipping request?');\" title='Delete'><i class='fa fa-trash-o'></i> Delete</a>";
 
 		$tempRow = array();
@@ -3232,18 +3253,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'shipping_requests') {
 		$tempRow['drop_location'] = '<strong>Drop:</strong> ' . $row['drop_location'] . '<br/><small class="text-muted">Recipient: ' . $row['recipient_name'] . ' (' . $row['recipient_phone'] . ')</small>';
 		$tempRow['driver_name'] = !empty($row['delivery_boy_name']) ? '<span class="label label-primary"><i class="fa fa-id-card"></i> ' . htmlspecialchars($row['delivery_boy_name']) . '</span>' : '<span class="text-muted">Unassigned</span>';
 
-		$status = strtolower($row['status']);
-		if ($status == 'delivered') {
-			$tempRow['status'] = "<label class='label label-success'>Delivered</label>";
-		} else if ($status == 'accepted') {
-			$tempRow['status'] = "<label class='label label-primary'>Driver Assigned</label>";
-		} else if ($status == 'picked') {
-			$tempRow['status'] = "<label class='label label-info'>Goods Loaded</label>";
-		} else if ($status == 'cancelled') {
-			$tempRow['status'] = "<label class='label label-danger'>Cancelled</label>";
-		} else {
-			$tempRow['status'] = "<label class='label label-warning'>Order Placed</label>";
-		}
+		$tempRow['status'] = get_parcel_service_status_badge('shipping', $row['status']);
 		$tempRow['created_at'] = !empty($row['created_at']) ? date('d-m-Y H:i', strtotime($row['created_at'])) : '-';
 		$tempRow['order_date'] = $tempRow['created_at'];
 		$tempRow['operate'] = $operate;
@@ -3276,6 +3286,14 @@ if (isset($_GET['table']) && $_GET['table'] == 'parcel_requests') {
 		$search = $db->escapeString($_GET['search']);
 		$where .= " AND (`pr`.`id` like '%" . $search . "%' OR `pr`.`item_type_name` like '%" . $search . "%' OR `pr`.`pickup_location` like '%" . $search . "%' OR `pr`.`drop_location` like '%" . $search . "%' OR `pr`.`sender_name` like '%" . $search . "%' OR `pr`.`recipient_name` like '%" . $search . "%' OR `pr`.`sender_phone` like '%" . $search . "%' OR `pr`.`recipient_phone` like '%" . $search . "%' OR `pr`.`status` like '%" . $search . "%' OR `pr`.`payment_status` like '%" . $search . "%' OR `pr`.`otp` like '%" . $search . "%')";
 	}
+	if (!empty($_GET['status'])) {
+		$parcel_status_filter = $db->escapeString(trim($_GET['status']));
+		if ($parcel_status_filter === 'accepted') {
+			$where .= " AND pr.`status` IN ('accepted','confirmed')";
+		} else {
+			$where .= " AND pr.`status` = '$parcel_status_filter'";
+		}
+	}
 	if (!empty($zone_scope_sql)) {
 		$where .= " AND pr.`zone_id`" . $zone_scope_sql;
 	}
@@ -3286,7 +3304,7 @@ if (isset($_GET['table']) && $_GET['table'] == 'parcel_requests') {
 	foreach ($res as $row)
 		$total = $row['total'];
 
-	$sql = "SELECT pr.*, (SELECT name FROM users u WHERE u.id = pr.user_id) AS user_name, (SELECT mobile FROM users u WHERE u.id = pr.user_id) AS user_mobile FROM `parcel_requests` pr " . $where . " ORDER BY " . $sort . " " . $order . " LIMIT " . $offset . ", " . $limit;
+	$sql = "SELECT pr.*, (SELECT name FROM users u WHERE u.id = pr.user_id) AS user_name, (SELECT mobile FROM users u WHERE u.id = pr.user_id) AS user_mobile, (SELECT name FROM delivery_boys db WHERE db.id = pr.delivery_boy_id) AS delivery_boy_name FROM `parcel_requests` pr " . $where . " ORDER BY " . $sort . " " . $order . " LIMIT " . $offset . ", " . $limit;
 	//echo $sql;
 	$db->sql($sql);
 	$res = $db->getResult();
@@ -3297,8 +3315,13 @@ if (isset($_GET['table']) && $_GET['table'] == 'parcel_requests') {
 	$tempRow = array();
 
 	foreach ($res as $row) {
-		$operate = "<a class='btn btn-xs btn-warning' href='parcel-request-status-update.php?id=" . $row['id'] . "' title='Update Status'><i class='fa fa-pencil-square-o'></i>Status</a> ";
-		$operate .= "<a class='btn btn-xs btn-danger' href='delete-parcel-request.php?id=" . $row['id'] . "' title='Delete'><i class='fa fa-trash-o'></i>Delete</a>";
+		$p_st_raw = strtolower(trim((string) $row['status']));
+		if ($p_st_raw === 'confirmed') {
+			$p_st_raw = 'accepted';
+		}
+		$operate = "<button type='button' class='btn btn-xs btn-info btn-change-parcel-status' data-id='" . (int) $row['id'] . "' data-service='parcel' data-status='" . htmlspecialchars($p_st_raw) . "' data-boy='" . (int) $row['delivery_boy_id'] . "' data-otp='" . htmlspecialchars((string) $row['otp']) . "' title='Assign Driver / Change Status'><i class='fa fa-pencil'></i> Status</button> ";
+		$operate .= "<a class='btn btn-xs btn-warning' href='parcel-request-status-update.php?id=" . $row['id'] . "' title='Details &amp; Update'><i class='fa fa-eye'></i> View</a> ";
+		$operate .= "<a class='btn btn-xs btn-danger' href='delete-parcel-request.php?id=" . $row['id'] . "' title='Delete'><i class='fa fa-trash-o'></i> Delete</a>";
 
 		$tempRow['id'] = $row['id'];
 		$tempRow['item_type_name'] = $row['item_type_name'];
@@ -3343,18 +3366,8 @@ if (isset($_GET['table']) && $_GET['table'] == 'parcel_requests') {
 		$tempRow['sender_name'] = $row['sender_name'] . '<br/><small>' . $row['sender_phone'] . '</small>';
 		$tempRow['recipient_name'] = $row['recipient_name'] . '<br/><small>' . $row['recipient_phone'] . '</small>';
 		$tempRow['pickup_time'] = $row['pickup_time'];
-		$status = strtolower($row['status']);
-		if ($status == 'delivered') {
-			$tempRow['status'] = "<label class='label label-success'>Order Delivered</label>";
-		} else if ($status == 'accepted') {
-			$tempRow['status'] = "<label class='label label-primary'>Order Accepted</label>";
-		} else if ($status == 'picked') {
-			$tempRow['status'] = "<label class='label label-info'>Order Picked</label>";
-		} else if ($status == 'cancelled') {
-			$tempRow['status'] = "<label class='label label-danger'>Cancelled</label>";
-		} else {
-			$tempRow['status'] = "<label class='label label-warning'>Order Placed</label>";
-		}
+		$tempRow['driver_name'] = !empty($row['delivery_boy_name']) ? '<span class="label label-primary"><i class="fa fa-motorcycle"></i> ' . htmlspecialchars($row['delivery_boy_name']) . '</span>' : '<span class="text-muted">Unassigned</span>';
+		$tempRow['status'] = get_parcel_service_status_badge('parcel', $row['status']);
 		$tempRow['created_at'] = !empty($row['created_at']) ? date('d-m-Y H:i', strtotime($row['created_at'])) : '-';
 		$tempRow['order_date'] = $tempRow['created_at'];
 		$tempRow['operate'] = $operate;
@@ -3525,6 +3538,13 @@ if (isset($_GET['table']) && $_GET['table'] == 'passenger_rides') {
 
 		$tempRow['created_at'] = !empty($row['created_at']) ? date('d-m-Y H:i', strtotime($row['created_at'])) : '-';
 		$tempRow['order_date'] = $tempRow['created_at'];
+		$r_st_raw = strtolower(trim((string) $row['status']));
+		if ($r_st_raw === 'pending' || $r_st_raw === '') {
+			$r_st_raw = 'searching';
+		}
+		$r_operate = "<button type='button' class='btn btn-xs btn-info btn-change-parcel-status' data-id='" . (int) $row['id'] . "' data-service='passenger' data-status='" . htmlspecialchars($r_st_raw) . "' data-boy='" . (int) $row['delivery_boy_id'] . "' data-otp='" . htmlspecialchars((string) $row['otp']) . "' title='Assign Driver / Change Status'><i class='fa fa-pencil'></i> Status</button> ";
+		$r_operate .= "<a class='btn btn-xs btn-warning' href='parcel-request-status-update.php?id=" . $row['id'] . "&type=passenger' title='Details &amp; Update'><i class='fa fa-eye'></i> View</a>";
+		$tempRow['operate'] = $r_operate;
 		$rows[] = $tempRow;
 	}
 	$bulkData['rows'] = $rows;

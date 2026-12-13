@@ -148,6 +148,7 @@
                             <th data-field="status">Trip Status</th>
                             <th data-field="payment_method" data-sortable="true">Payment Mode</th>
                             <th data-field="payment">Payment</th>
+                            <th data-field="operate">Action</th>
                         </tr>
                         </thead>
                     </table>

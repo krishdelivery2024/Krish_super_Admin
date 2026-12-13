@@ -9,84 +9,51 @@
 <div id="content" class="container col-md-12">
 	<?php
 		include_once('includes/custom-functions.php');
+		include_once('includes/parcel-order-helper.php');
 		$fn = new custom_functions;
 
 		$flash_success = "";
 		$flash_error = "";
 
 		if(isset($_GET['id'])){
-			$ID = $db->escapeString($fn->xss_clean($_GET['id']));
+			$ID = (int)$_GET['id'];
 		}else{
-			$ID = "";
+			$ID = 0;
 		}
 
-		if(!empty($ID)){
+		if($ID > 0){
 			$sql_query = "SELECT pr.*, (SELECT name FROM users u WHERE u.id = pr.user_id) AS user_name, (SELECT mobile FROM users u WHERE u.id = pr.user_id) AS user_mobile, (SELECT name FROM delivery_boys b WHERE b.id = pr.delivery_boy_id) AS delivery_boy_name, (SELECT mobile FROM delivery_boys b WHERE b.id = pr.delivery_boy_id) AS delivery_boy_mobile FROM `parcel_requests` pr WHERE pr.id = ".$ID;
 			$db->sql($sql_query);
 			$res = $db->getResult();
 			if(count($res) == 0){
-				echo '<div class="alert alert-danger">Parcel request not found.</div>';
+				echo '<div class="alert alert-danger">Request not found.</div>';
 				$db->disconnect();
 				return false;
 			}
 			$order = $res[0];
 		}else{
-			echo '<div class="alert alert-danger">Parcel request id is required.</div>';
+			echo '<div class="alert alert-danger">Request id is required.</div>';
 			$db->disconnect();
 			return false;
 		}
 
+		$service_type = normalize_parcel_service_type(isset($order['service_type']) ? $order['service_type'] : (isset($_GET['type']) ? $_GET['type'] : 'parcel'));
+		$back_url = ($service_type === 'passenger') ? 'passenger-rides.php' : (($service_type === 'shipping') ? 'shipping-requests.php' : 'parcel-requests.php');
+		$service_title = ($service_type === 'passenger') ? 'Passenger Ride' : (($service_type === 'shipping') ? 'Shipping Request' : 'Parcel Request');
+
 		if(isset($_POST['update_parcel_status'])){
-			$new_status = (isset($_POST['parcel_status']))?$db->escapeString($fn->xss_clean($_POST['parcel_status'])):"";
-			$otp = (isset($_POST['delivery_otp']))?trim($db->escapeString($fn->xss_clean($_POST['delivery_otp']))):"";
+			$new_status = (isset($_POST['parcel_status'])) ? $fn->xss_clean($_POST['parcel_status']) : "";
+			$otp = (isset($_POST['delivery_otp'])) ? trim($fn->xss_clean($_POST['delivery_otp'])) : "";
+			$assigned_boy = (isset($_POST['delivery_boy_id']) && $_POST['delivery_boy_id'] !== '') ? (int)$_POST['delivery_boy_id'] : 0;
 
-			if(empty($new_status)){
-				$flash_error = "Please select a status.";
-			}else if($new_status == 'delivered'){
-				if(empty($otp)){
-					$flash_error = "OTP is required to mark this parcel as delivered.";
-				}else if(empty($order['otp'])){
-					$flash_error = "No OTP found for this parcel request.";
-				}else if((string)$otp !== (string)$order['otp']){
-					$flash_error = "Invalid OTP. Please ask the customer for the correct OTP.";
-				}else{
-					$order_pm = isset($order['payment_method']) ? strtolower(trim((string)$order['payment_method'])) : '';
-					$order_ps = isset($order['payment_status']) ? strtolower(trim((string)$order['payment_status'])) : '';
-					$is_cod_order = in_array($order_pm, array('cod', 'cash', 'cash on delivery', ''), true);
-					if ($is_cod_order && $order_ps !== 'paid' && $order_ps !== 'failed') {
-						$sql_query = "UPDATE parcel_requests SET status = 'delivered', payment_status = 'paid', driver_payment_status = 'collected' WHERE id = ".$ID;
-					} else {
-						$sql_query = "UPDATE parcel_requests SET status = 'delivered' WHERE id = ".$ID;
-					}
-					$db->sql($sql_query);
-					$flash_success = "Parcel marked as delivered successfully.";
-				}
-			}else{
-				$allowed = array('accepted','picked','cancelled');
-				if(in_array($new_status, $allowed)){
-					$sql_query = "UPDATE parcel_requests SET status = '".$new_status."' WHERE id = ".$ID;
-					$db->sql($sql_query);
-					$flash_success = "Parcel status updated successfully.";
-
-					// If parcel is cancelled, process automatic refund
-					if($new_status == 'cancelled'){
-						$refund_info = $fn->refund_parcel_payment($ID);
-						if(isset($refund_info) && ($refund_info['status'] == 'success' || $refund_info['status'] == 'processing')){
-							$flash_success = "Parcel order cancelled. " . $refund_info['message'];
-						} else if(isset($refund_info) && $refund_info['status'] == 'already_refunded'){
-							$flash_success = "Parcel order cancelled. Payment was already refunded.";
-						} else if(isset($refund_info) && $refund_info['status'] == 'failed' && !empty($refund_info['is_online'])){
-							$flash_error = "Parcel order status set to cancelled, but refund failed: " . $refund_info['message'];
-						}
-					}
-
-					// Notify nearby online delivery boys when the parcel order is accepted
-					if($new_status == 'accepted'){
-						$fn->dispatch_new_order('parcel', $ID, 'New Parcel Order', "New parcel delivery request #".$ID." is ready. Open the app to view the details.");
-					}
-				}else{
-					$flash_error = "Invalid status selected.";
-				}
+			$update_res = admin_update_parcel_service_order($db, $fn, $ID, $new_status, $assigned_boy, array(
+				'require_otp' => false,
+				'otp' => $otp,
+			));
+			if (!empty($update_res['error'])) {
+				$flash_error = $update_res['message'];
+			} else {
+				$flash_success = $update_res['message'];
 			}
 
 			// reload fresh data
@@ -96,15 +63,15 @@
 			$order = $res[0];
 		}
 
-		$status_labels = array(
-			'pending' => 'Order Placed',
-			'accepted' => 'Order Accepted',
-			'picked' => 'Order Picked',
-			'delivered' => 'Order Delivered',
-			'cancelled' => 'Cancelled'
-		);
-		$current_status = strtolower($order['status']);
+		$status_labels = get_parcel_service_statuses($service_type);
+		$current_status = strtolower(trim((string)$order['status']));
+		if ($current_status === 'confirmed') $current_status = 'accepted';
+		if ($service_type === 'passenger' && ($current_status === 'pending' || $current_status === '')) $current_status = 'searching';
 		$status_label = isset($status_labels[$current_status]) ? $status_labels[$current_status] : ucwords($current_status);
+
+		$db->sql("SELECT id, name, mobile, service_type, vehicle_type, active_status FROM delivery_boys WHERE status = 1 AND name <> 'dunzo' ORDER BY name ASC");
+		$active_boys = $db->getResult();
+		if (empty($active_boys)) $active_boys = array();
 	?>
 
 	<?php if($flash_success != ''): ?>
@@ -118,15 +85,19 @@
 		<div class="col-xs-12">
 			<div class="box parcel-detail-card">
 				<div class="box-header">
-					<h3 class="box-title">Parcel Request #<?php echo $order['id']; ?></h3>
-					<h4 class="box-subtitle">Status: <b><?php echo $status_label; ?></b></h4>
+					<h3 class="box-title"><?php echo htmlspecialchars($service_title); ?> #<?php echo $order['id']; ?></h3>
+					<h4 class="box-subtitle">Status: <b><?php echo htmlspecialchars($status_label); ?></b></h4>
 				</div>
 				<div class="box-body">
-					<?php if(!empty($order['service_type']) && $order['service_type'] == 'shipping'): ?>
+					<?php if($service_type == 'shipping'): ?>
 						<div class="kv"><b>Service</b><span><label class="label label-primary"><i class="fa fa-truck"></i> Shipping</label></span></div>
 						<div class="kv"><b>Vehicle</b><span><strong><?php echo htmlspecialchars($order['shipping_vehicle_name'] ?: 'Vehicle #'.$order['shipping_vehicle_id']); ?></strong></span></div>
 						<div class="kv"><b>Goods Type</b><span><?php echo htmlspecialchars($order['goods_type'] ?: '-'); ?></span></div>
 						<div class="kv"><b>Helpers</b><span><?php echo ($order['helper_count'] > 0) ? $order['helper_count'].' (&#8377;'.$order['helper_charge'].')' : 'None'; ?></span></div>
+					<?php elseif($service_type == 'passenger'): ?>
+						<div class="kv"><b>Service</b><span><label class="label label-danger"><i class="fa fa-car"></i> Passenger Ride</label></span></div>
+						<div class="kv"><b>Vehicle</b><span><strong><?php echo htmlspecialchars(strtoupper($order['passenger_vehicle'] ?: 'AUTO')); ?></strong></span></div>
+						<div class="kv"><b>Passengers</b><span><?php echo !empty($order['passenger_count']) ? (int)$order['passenger_count'] : 1; ?></span></div>
 					<?php else: ?>
 						<div class="kv"><b>Service</b><span><label class="label label-info">Parcel</label></span></div>
 						<div class="kv"><b>Item Type</b><span><?php echo $order['item_type_name'] ?: '-'; ?></span></div>
@@ -300,17 +271,37 @@
 								<div class="form-group">
 									<label for="parcel_status">Status</label>
 									<select class="form-control" name="parcel_status" id="parcel_status">
-										<option value="accepted" <?php echo ($current_status == 'accepted')?'selected':''; ?>>Order Accepted</option>
-										<option value="picked" <?php echo ($current_status == 'picked')?'selected':''; ?>>Order Picked</option>
-										<option value="delivered" <?php echo ($current_status == 'delivered')?'selected':''; ?>>Order Delivered</option>
-										<option value="cancelled" <?php echo ($current_status == 'cancelled')?'selected':''; ?>>Cancelled</option>
+										<?php foreach($status_labels as $st_val => $st_text): ?>
+											<option value="<?php echo htmlspecialchars($st_val); ?>" <?php echo ($current_status == $st_val) ? 'selected' : ''; ?>><?php echo htmlspecialchars($st_text); ?></option>
+										<?php endforeach; ?>
 									</select>
 								</div>
-								<div class="form-group" id="otp_wrap">
-									<label for="delivery_otp">Delivery OTP</label>
-									<input type="text" class="form-control" name="delivery_otp" id="delivery_otp" maxlength="6" placeholder="OTP provided by the customer">
-									<p class="help-block">Required to mark the parcel as delivered. Ask the customer for the OTP shown in their app.</p>
+								<div class="form-group">
+									<label for="delivery_boy_id">Assign Delivery Boy / Driver</label>
+									<select class="form-control" name="delivery_boy_id" id="delivery_boy_id">
+										<option value="">Unassigned</option>
+										<?php foreach($active_boys as $ab): ?>
+											<?php
+												$ab_label = $ab['name'];
+												if (!empty($ab['mobile'])) $ab_label .= ' (' . $ab['mobile'] . ')';
+												$ab_meta = array();
+												if (!empty($ab['service_type'])) $ab_meta[] = $ab['service_type'];
+												if (!empty($ab['vehicle_type'])) $ab_meta[] = $ab['vehicle_type'];
+												$ab_meta[] = ($ab['active_status'] === 'true') ? 'Online' : 'Offline';
+												$ab_label .= ' - ' . implode(' | ', $ab_meta);
+											?>
+											<option value="<?php echo (int)$ab['id']; ?>" <?php echo ((int)$order['delivery_boy_id'] === (int)$ab['id']) ? 'selected' : ''; ?>><?php echo htmlspecialchars($ab_label); ?></option>
+										<?php endforeach; ?>
+									</select>
+									<p class="help-block">Assign or reassign a delivery partner/driver manually.</p>
 								</div>
+								<?php if($service_type !== 'passenger'): ?>
+								<div class="form-group" id="otp_wrap">
+									<label for="delivery_otp">Delivery OTP (Optional for Admin)</label>
+									<input type="text" class="form-control" name="delivery_otp" id="delivery_otp" maxlength="6" placeholder="Leave blank for admin override or enter customer OTP">
+									<p class="help-block">If entered, it will be verified against the customer's OTP.</p>
+								</div>
+								<?php endif; ?>
 							</div>
 							<div class="col-md-6">
 								<h4 style="margin-top:12px;">Pickup</h4>
@@ -324,7 +315,7 @@
 						<button type="submit" name="update_parcel_status" id="submit_btn" class="btn btn-primary">
 							<i class="fa fa-check"></i> Update Status
 						</button>
-						<a href="parcel-requests.php" class="btn btn-default">Back</a>
+						<a href="<?php echo htmlspecialchars($back_url); ?>" class="btn btn-default">Back</a>
 					</form>
 				</div>
 			</div>
